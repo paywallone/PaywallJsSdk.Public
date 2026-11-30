@@ -128,7 +128,7 @@ const YEARS = Array.from({ length: 15 }, (_, i) => String(new Date().getFullYear
 /**
  * Test page for SDK 2.0. The temp token and the intent ID come from outside (the merchant backend or
  * Postman), as they would from a merchant's own server; the page never holds a Private key, so it
- * cannot commit. Commit is done from the backend with the intent ID.
+ * cannot commit. The backend commits with the step's commit values (SessionId, MasterpassPaymentId).
  */
 @Component({
   selector: 'app-masterpass-v2-test-page',

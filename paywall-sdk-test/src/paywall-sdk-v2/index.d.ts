@@ -54,7 +54,6 @@ interface OtpRequiredStep<TNext> {
     submit(code: string): Promise<TNext>;
     resend(): Promise<TNext>;
 }
-/** The payer goes to the bank's 3D page; the merchant server continues at the return address. */
 /**
  * What the merchant server commits with (Paywall's commit takes SessionId and MasterpassPaymentId).
  * Only the browser has them: the payment ID comes from payment init, and the session may be renewed there.
@@ -63,6 +62,7 @@ interface CommitParams {
     readonly sessionId: string;
     readonly masterpassPaymentId: string;
 }
+/** The payer goes to the bank's 3D page; the merchant server continues at the return address. */
 interface Redirect3dStep {
     readonly status: 'redirect_3d';
     /** False only on a failed step. True does not mean money moved: only the server's commit says that. */
@@ -92,7 +92,10 @@ interface FailedStep {
     readonly code: string;
     readonly message: string;
     readonly origin: ErrorOrigin;
-    /** Whether the same call with the same parameters can be made again (PRD 4.9). */
+    /**
+     * Whether trying again can help (PRD 4.9). For pay that means a new intent from the merchant server:
+     * an intent allows one payment attempt.
+     */
     readonly retryable: boolean;
     /**
      * For debugging: the error underneath an UNEXPECTED_ERROR, or what Masterpass answered ({ code, message,

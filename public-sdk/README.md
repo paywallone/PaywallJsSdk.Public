@@ -279,7 +279,7 @@ app.post('/orders/:id/intent', async (req, res) => {
 ```
 
 - **Tutar:** Tarayıcıdan gelen tutarı kullanmayın. Taksit tarayıcıdan gelir, ama sunucuda doğrulanmalıdır.
-- **Intent ID'yi saklayın:** Commit bu ID ile yapılır; siparişin yanına yazın.
+- **Intent ID'yi siparişin yanına yazın:** Hangi denemenin hangi intent ile yapıldığını izlersiniz. Commit ise intent ID ile değil, SDK'nın verdiği değerlerle yapılır ([Adım 5](#adım-5-commit-edin-sunucu)).
 - **Zamanlama:** Intent'i "Öde"ye basılınca açın, sayfa açılırken değil. Intent 15 dakika geçerlidir.
 - **Her deneme yeni intent:** Bir intent ile yalnızca bir kez ödeme başlatılabilir. Ödeyici yeniden denerse (başarısız deneme, süresi dolan intent, değişen sepet ya da taksit) sunucunuz yeni intent açar. Adım 4'teki örnek bunu zaten yapar: "Öde"ye her basışta önce intent açılır.
 - **Sipariş kodu:** Aynı `MerchantUniqueCode` ile yeni intent açtığınızda o kodun açık intent'i iptal edilir ve yenisi açılır. Aynı gün o kodla intent'siz (1.x) bir ödeme ya da başarılı veya bloke edilmiş bir 2.0 ödemesi varsa intent açılmaz (`ErrorCode: 4`, `Merchant Unique Code Already Exist`).
@@ -536,7 +536,7 @@ if (step.status === 'completed') {
 ```js
 const step = await runAccountStep(sdk.masterpass.addCard({ card, alias: 'Maaş kartım' }));
 if (step.status === 'completed') {
-  console.log(step.result); // { alias: 'Maaş kartım', maskedNumber: '55555555******4444' }
+  console.log(step.result); // { alias: 'Maaş kartım', maskedNumber: '555555******4444' }
 }
 ```
 
@@ -644,15 +644,16 @@ SDK'nın kendi ürettiği kodlar:
 | `code` | Ne zaman |
 |---|---|
 | `INVALID_OPTIONS` | `create` parametreleri geçersiz |
-| `INVALID_PARAMETER` | Fonksiyon parametresi eksik ya da geçersiz (örneğin `intentId`) |
+| `INVALID_PARAMETER` | Fonksiyon parametresi eksik ya da geçersiz (örneğin boş `intentId`, geçersiz dönüş adresi, boş ürün listesi) |
 | `INVALID_CARD_NUMBER`, `INVALID_EXPIRY_DATE`, `INVALID_CVV`, `INVALID_CARD_HOLDER_NAME` | Kart bilgisi geçersiz; Masterpass'e gidilmez |
 | `INVALID_CARD_ALIAS` | Kart adı boş ya da kart numarası içeriyor |
+| `CARD_NOT_FOUND` | Kayıtlı kartla ödemede hesapta o adla kart yok |
 | `NETWORK_ERROR`, `TIMEOUT` | Paywall ya da Masterpass'e ulaşılamadı ya da cevap gelmedi |
 | `INVALID_RESPONSE` | Sunucudan beklenmeyen cevap geldi |
 | `SESSION_EXPIRED` | Temp token ya da Masterpass oturumu süresi doldu (`retryable: false`) |
 | `MASTERPASS_SESSION_MISSING` | Temp token Masterpass oturumu taşımıyor |
 | `BROWSER_REQUIRED` | Masterpass işlemi tarayıcı dışında çağrıldı |
-| `MARK_FAILED` | Doğrulama bitti ama bildirim Paywall'a ulaştırılamadı. Aynı intent ile tekrar deneyin |
+| `MARK_FAILED` | Doğrulama bitti ama bildirim Paywall'a ulaştırılamadı. Yeni intent ile tekrar deneyin |
 | `INVALID_3D_URL` | Masterpass'in döndüğü 3D adresi güvenli (https) değil |
 | `UNSUPPORTED_VERIFICATION` | Hesap işleminde (kart ekleme, hesap bağlama) Masterpass 3D istedi |
 | `CODE_LOCKED` | Kod kapandı ve yeniden gönderme hakkı kalmadı |
@@ -681,7 +682,7 @@ Masterpass'in hata kodları aşağıdaki kodlara indirgenir. Her kodun Türkçe 
 | `code` | Anlamı | Sayfa ne yapar |
 |---|---|---|
 | `SESSION_EXPIRED` | Masterpass oturumunun süresi doldu ya da oturum token'ının istek hakkı bitti | Yeni temp token ile SDK'yı yeniden başlatır |
-| `AUTHENTICATION_FAILED` | Ödeme denemesinin Masterpass token'ı kullanıldı (token başına en çok üç istek) | Aynı intent ile `pay`'i tekrarlar; yeni deneme yeni token alır |
+| `AUTHENTICATION_FAILED` | Ödeme denemesinin Masterpass token'ı kullanıldı (token başına en çok üç istek) | Yeni intent ile `pay`'i tekrarlar; yeni deneme yeni token alır |
 | `PAYMENT_MISMATCH` | İstekteki tutar, taksit, işlem türü, sipariş numarası ya da para birimi intent'tekiyle tutmuyor | Ödemeyi baştan başlatır |
 | `INTEGRATION_ERROR` | Üye işyeri ya da Paywall tanımında sorun var; ödeyicinin çözebileceği bir şey değil | Genel bir mesaj gösterir, Paywall'a bildirir |
 | `ACCOUNT_NOT_FOUND` | Masterpass hesabı yok | Hesap açma akışını sunar |
@@ -713,12 +714,12 @@ Masterpass'in hata kodları aşağıdaki kodlara indirgenir. Her kodun Türkçe 
 | Kod üç kez yanlış girildi | Adım `lastError: 'CODE_LOCKED'` ile döner; yeniden gönderme hakkı da bittiyse `failed` | `step.resend()` ile yeni kod istersiniz; `failed` ise ödemeyi baştan başlatırsınız |
 | Kod gelmedi ya da süresi doldu | Ödeyici yeni kod ister | `step.resend()` çağırır, dönen yeni adımı kullanırsınız |
 | Yeniden gönderme reddedildi | Adım `lastError: 'TOO_SOON'` ya da `'LIMIT_REACHED'` ile `otp_required` kalır | Mesaj gösterirsiniz; ödeyici elindeki kodu girer ya da baştan başlar |
-| Kısa sürede art arda kod istendi (ödeyici kod ekranını bırakıp yeniden başladı) | `pay` ya da `addCard` `failed` döner (`TOO_MANY_CODE_REQUESTS`, `retryable: true`) | Ödeyiciye biraz beklemesini söyler, sonra aynı çağrıyı tekrarlarsınız |
-| Hesap azami kart sayısındayken kaydederek ödeme (`'before'`) | `pay` `failed` döner (`MAX_NUMBER_OF_CARDS_REACHED`); para çekilmez | Kartı kaydetmeden ödemeyi önerir ya da bir kartı sildirirsiniz |
+| Kısa sürede art arda kod istendi (ödeyici kod ekranını bırakıp yeniden başladı) | `pay` ya da `addCard` `failed` döner (`TOO_MANY_CODE_REQUESTS`, `retryable: true`) | Ödeyiciye biraz beklemesini söylersiniz; sonra `addCard`'ı tekrarlar, `pay`'i yeni intent ile çağırırsınız |
+| Hesap azami kart sayısındayken kartı kaydederek ödeme | `pay` `failed` döner (`MAX_NUMBER_OF_CARDS_REACHED`); para çekilmez | Kartı kaydetmeden ödemeyi önerir ya da bir kartı sildirirsiniz |
 | `pay` `failed` döndü, `retryable: true` | Deneme kapandı | Sunucudan yeni intent alıp `pay`'i yeniden çağırırsınız |
 | Intent süresi doldu | `pay` `failed` döner: `INTENT_EXPIRED` | Yeni intent alıp yeniden denersiniz |
 | Aynı intent ile ikinci kez ödeme başlatıldı (başka sekme, çift tıklama) | `pay` `failed` döner: `INTENT_ALREADY_USED` | Yeni intent alıp yeniden denersiniz |
-| Sepet ya da taksit değişti | Eski intent'teki değerler geçersiz | Yeni sipariş koduyla yeni intent açarsınız |
+| Sepet ya da taksit değişti | Eski intent'teki değerler geçersiz | Yeni intent açarsınız |
 | Commit zaman aşımına uğradı | Para çekilmiş olabilir | Tekrar commit etmeden önce `private/query/v2` ile durumu sorgularsınız |
 | Commit `Result: false` döndü | Para çekilmedi | Siparişi onaylamazsınız; ödeyici yeniden deneyebilir |
 | Ödeyici art arda iki kez bastı, iki onay isteği geldi | Aynı ödeme ikinci kez commit edilemez; ikinci istek hata döner | Siparişin durumunu sorgulayıp ona göre davranırsınız |
@@ -763,4 +764,4 @@ Sunucunuzda yeni iş: intent uç noktası, 3D öncesi commit değerlerini kayded
 
 ## Lisans
 
-Bu yazılım Paywall'a aittir ve `LICENSE` dosyasındaki koşullarla kullanılabilir.
+Bu yazılım Paywall'a aittir. Kullanım koşulları için Paywall ile yaptığınız anlaşmaya bakın.
