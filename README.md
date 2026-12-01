@@ -6,7 +6,7 @@ Paywall JavaScript SDK'nın üye işyerlerine dağıtılan dosyası, dokümanı 
 
 | Klasör | İçerik |
 |---|---|
-| [`public-sdk/`](public-sdk/) | SDK'nın sayfaya `<script>` ile eklenen dosyası (`paywall-jssdk.2.0.0-alpha.0.umd.js`) ve source map'i. Bu dosyayı kendi sunucunuzdan yayınlarsınız; ayrıntılar aşağıdaki [Kurulum](#kurulum) bölümünde |
+| [`public-sdk/`](public-sdk/) | SDK'nın sayfaya `<script>` ile eklenen dosyası (`paywall-jssdk.2.0.0-alpha.0.umd.js`) ve source map'i. Bu dosyayı kendi sunucunuzdan yayınlarsınız; ayrıntılar aşağıdaki [Kurulum](#kurulum) bölümünde. 1.x'in son sürümü (`paywall-jssdk.1.0.11.umd.js`) de aynı klasördedir |
 | [`paywall-sdk-test/`](paywall-sdk-test/) | SDK'yı gerçek Paywall ve Masterpass test ortamlarında denemek için Angular test aracı. Her çağrıda verilen parametreleri, SDK'nın döndüğü adımı ve SDK'nın attığı HTTP isteklerini gösterir. Kurulum ve kullanım: [`paywall-sdk-test/README.md`](paywall-sdk-test/README.md) |
 
 ## Hızlı başlangıç

@@ -36,7 +36,7 @@ Tarayıcıda `http://localhost:4200/sdk-test` adresini açın. Uygulama dosyalar
 | Adres | Sayfa |
 |---|---|
 | `/sdk-test` | SDK 2.0 test sayfası |
-| `/sdk-test/v1` | Eski 1.x test sayfası. 2.0 dosyası `window.PaywallJsSdk` nesnesini tanımlamadığı için çalışmaz; yalnızca karşılaştırma için durur |
+| `/sdk-test/v1` | Eski 1.x test sayfası. 1.x'in son dosyası (`public/sdk/paywall-jssdk.1.0.11.umd.js`) klasörde durur, ama `src/index.html` yalnızca 2.0 dosyasını yükler; 2.0 dosyası `window.PaywallJsSdk` nesnesini tanımlamadığı için bu sayfanın SDK çağrıları çalışmaz |
 | `/sdk-test/flow-diagram` | 1.x akış diyagramı |
 
 ## Test akışı
@@ -244,7 +244,7 @@ Sürüm değiştiyse dosya adını `src/index.html`'de de güncelleyin.
 
 ```
 paywall-sdk-test/
-├── public/sdk/                         SDK 2.0 UMD dosyası ve source map
+├── public/sdk/                         SDK 2.0 UMD dosyası ve source map; 1.x'in son dosyası (1.0.11)
 ├── src/index.html                      SDK'yı <script> ile yükler
 ├── src/paywall-sdk-v2/index.d.ts       SDK 2.0 tipleri
 ├── src/paywall-sdk.d.ts                window.PaywallSDK tanımı
