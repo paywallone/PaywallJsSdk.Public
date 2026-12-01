@@ -1,0 +1,401 @@
+<div class="test-page">
+  <header class="page-header">
+    <div>
+      <h1>Paywall JS SDK 2.0 · Masterpass Test</h1>
+      <p>Temp token ve intent ID backend'den gelir; commit backend'den yapılır.</p>
+    </div>
+    <span class="version-chip">SDK {{ sdkVersion }}</span>
+  </header>
+
+  <div class="banner" *ngIf="threeDResult">
+    <strong>3D'den dönüldü: {{ threeDResult }}.</strong>
+    Sonucu tarayıcı değil commit belirler: backend'den <code>POST /api/paywall/masterpass/v2/payment/commit</code>
+    ile <code>MasterpassIntentId</code> gönderin.
+    <button class="link-btn" (click)="clearThreeDResult()">Kapat</button>
+  </div>
+
+  <!-- ========== Configuration ========== -->
+  <section class="config-section">
+    <h3>Yapılandırma</h3>
+    <div class="form-row">
+      <div class="form-group">
+        <label>Ortam</label>
+        <select class="form-control" [(ngModel)]="environment" [disabled]="!!sdk">
+          <option *ngFor="let env of environments" [ngValue]="env.value">{{ env.label }}</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Dil</label>
+        <select class="form-control" [(ngModel)]="language" [disabled]="!!sdk">
+          <option value="tr">Türkçe (tr)</option>
+          <option value="en">English (en)</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-group">
+      <label>Temp token</label>
+      <textarea class="form-control mono" rows="2" [(ngModel)]="tempToken" [disabled]="!!sdk"
+                placeholder="Backend'in POST /api/paywall/temptoken/sdk cevabındaki Body.Token"></textarea>
+    </div>
+  </section>
+
+  <div class="layout">
+    <div class="main">
+      <!-- ========== A) SDK ========== -->
+      <section class="panel block-a">
+        <h2>A) SDK'yı başlat</h2>
+        <div class="method">
+          <div class="method-head">
+            <code class="signature">PaywallSDK.create({{ '{' }} environment, token, language {{ '}' }})</code>
+            <p>Temp token'ı doğrular ve Masterpass oturumunu hazırlar. Diğer bütün işlemler bu çağrıdan sonra yapılır.</p>
+          </div>
+          <div class="action-group">
+            <button class="btn" (click)="create()" [disabled]="busy || !!sdk || !tempToken.trim()">PaywallSDK.create</button>
+            <button class="btn btn-secondary" (click)="reset()" [disabled]="!sdk">Sıfırla</button>
+            <ng-container *ngTemplateOutlet="badge; context: { $implicit: 'create' }"></ng-container>
+          </div>
+          <ng-container *ngTemplateOutlet="io; context: { $implicit: 'create' }"></ng-container>
+        </div>
+      </section>
+
+      <!-- ========== B) Account ========== -->
+      <section class="panel block-b" [class.locked]="!sdk">
+        <h2>B) Hesap ve kartlar</h2>
+
+        <div class="method">
+          <div class="method-head">
+            <code class="signature">masterpass.getAccount()</code>
+            <p>Ödeyicinin Masterpass hesabını ve kartlarını okur. <b>state</b>: NO_ACCOUNT (hesap yok) · NOT_LINKED (bu üye işyerine bağlı değil) · LINKED.</p>
+          </div>
+          <div class="action-group">
+            <button class="btn" (click)="getAccount()" [disabled]="busy || !sdk">getAccount</button>
+            <ng-container *ngTemplateOutlet="badge; context: { $implicit: 'getAccount' }"></ng-container>
+            <span class="state-chip" *ngIf="account" [class.ok]="account.state === 'LINKED'">state: {{ account.state }}</span>
+          </div>
+          <ng-container *ngTemplateOutlet="io; context: { $implicit: 'getAccount' }"></ng-container>
+
+          <div class="card-table" *ngIf="cards.length">
+            <table>
+              <thead>
+                <tr><th>Kart adı</th><th>Numara</th><th>BIN</th><th>Tür</th><th>Durum</th><th></th></tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let card of cards" [class.selected]="sourceType === 'saved' && savedAlias === card.alias">
+                  <td>{{ card.alias }}</td>
+                  <td class="mono">{{ card.maskedNumber }}</td>
+                  <td class="mono">{{ card.bin }}</td>
+                  <td>{{ card.type || '—' }}</td>
+                  <td>
+                    <span class="tag" *ngIf="card.isDefault">varsayılan</span>
+                    <span class="tag warn" *ngIf="card.isExpired">süresi dolmuş</span>
+                  </td>
+                  <td class="row-actions">
+                    <button class="btn btn-sm btn-secondary" (click)="useForPayment(card)">Ödemede kullan</button>
+                    <button class="btn btn-sm btn-danger" (click)="askRemoveCard(card)" [disabled]="busy">Sil</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="hint" *ngIf="account && !cards.length">Kart yok. Hesap bağlı değilse önce <b>link</b>, sonra <b>getAccount</b>.</p>
+        </div>
+
+        <div class="method">
+          <div class="method-head">
+            <code class="signature">masterpass.link()</code>
+            <p>Ödeyicinin Masterpass hesabını bu üye işyerine bağlar. Masterpass telefona kod gönderir; kod penceresi açılır.</p>
+          </div>
+          <div class="action-group">
+            <button class="btn" (click)="link()" [disabled]="busy || !sdk">link</button>
+            <ng-container *ngTemplateOutlet="badge; context: { $implicit: 'link' }"></ng-container>
+          </div>
+          <ng-container *ngTemplateOutlet="io; context: { $implicit: 'link' }"></ng-container>
+        </div>
+
+        <div class="method">
+          <div class="method-head">
+            <code class="signature">masterpass.addCard({{ '{' }} card, alias {{ '}' }})</code>
+            <p>Hesaba yeni kart ekler. Banka kodu ister; kod penceresi açılır.</p>
+          </div>
+          <ng-container *ngTemplateOutlet="cardForm; context: { $implicit: addCardForm.card }"></ng-container>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Kart adı (alias)</label>
+              <input class="form-control" [(ngModel)]="addCardForm.alias" placeholder="Örn. Maaş kartım" />
+            </div>
+          </div>
+          <div class="action-group">
+            <button class="btn" (click)="addCard()" [disabled]="busy || !sdk">addCard</button>
+            <ng-container *ngTemplateOutlet="badge; context: { $implicit: 'addCard' }"></ng-container>
+          </div>
+          <ng-container *ngTemplateOutlet="io; context: { $implicit: 'addCard' }"></ng-container>
+        </div>
+
+        <div class="method" *ngIf="result('removeCard')">
+          <div class="method-head">
+            <code class="signature">masterpass.removeCard({{ '{' }} alias {{ '}' }})</code>
+            <p>Tablodaki "Sil" ile çağrılır. Doğrulama istemez.</p>
+          </div>
+          <div class="action-group"><ng-container *ngTemplateOutlet="badge; context: { $implicit: 'removeCard' }"></ng-container></div>
+          <ng-container *ngTemplateOutlet="io; context: { $implicit: 'removeCard' }"></ng-container>
+        </div>
+      </section>
+
+      <!-- ========== C) Payment ========== -->
+      <section class="panel block-c" [class.locked]="!sdk">
+        <h2>C) Ödeme</h2>
+        <div class="method">
+          <div class="method-head">
+            <code class="signature">masterpass.pay({{ '{' }} intentId, source, successUrl, failUrl, products, customer {{ '}' }})</code>
+            <p>Ödemeyi başlatır. Kod isterse kod penceresi açılır, 3D isterse yönlendirme butonu çıkar.
+              Son adım <b>ready_to_commit</b>: para çekilmedi, backend commit eder.</p>
+          </div>
+
+          <div class="form-group">
+            <label>Intent ID</label>
+            <input class="form-control mono" [(ngModel)]="intentId" placeholder="Backend'in POST /api/paywall/masterpass/v2/intent cevabındaki Body.MasterpassIntentId" />
+          </div>
+
+          <h3>Kart</h3>
+          <div class="segmented">
+            <button [class.active]="sourceType === 'saved'" (click)="sourceType = 'saved'">Kayıtlı kart</button>
+            <button [class.active]="sourceType === 'new'" (click)="sourceType = 'new'">Yeni kart</button>
+          </div>
+
+          <div class="form-group" *ngIf="sourceType === 'saved'">
+            <label>Kayıtlı kart</label>
+            <select class="form-control" [(ngModel)]="savedAlias" [disabled]="!cards.length">
+              <option value="" disabled>{{ cards.length ? 'Kart seçin' : 'Önce getAccount ile kartları okuyun' }}</option>
+              <option *ngFor="let card of cards" [value]="card.alias">{{ cardLabel(card) }}</option>
+            </select>
+          </div>
+
+          <ng-container *ngIf="sourceType === 'new'">
+            <ng-container *ngTemplateOutlet="cardForm; context: { $implicit: payCard }"></ng-container>
+            <label class="check"><input type="checkbox" [(ngModel)]="saveCard" /> Kartı Masterpass'e kaydet (ödeme tamamlanınca kaydedilir, banka kodu ister)</label>
+            <div class="form-row" *ngIf="saveCard">
+              <div class="form-group">
+                <label>Kart adı</label>
+                <input class="form-control" [(ngModel)]="saveAlias" placeholder="Örn. Yeni kartım" />
+              </div>
+            </div>
+          </ng-container>
+
+          <h3>Dönüş adresleri <small>3D sonrası Paywall ödeyiciyi buraya gönderir</small></h3>
+          <div class="form-row">
+            <div class="form-group"><label>successUrl</label><input class="form-control mono" [(ngModel)]="successUrl" /></div>
+            <div class="form-group"><label>failUrl</label><input class="form-control mono" [(ngModel)]="failUrl" /></div>
+          </div>
+
+          <h3>Ürünler <small>toplam <b>{{ productTotal | number: '1.2-2' }}</b> · intent tutarına eşit olmalı</small></h3>
+          <div class="product-list">
+            <div class="product-row" *ngFor="let product of products; let i = index">
+              <input class="form-control" [(ngModel)]="product.productId" placeholder="productId" />
+              <input class="form-control" [(ngModel)]="product.productName" placeholder="productName" />
+              <input class="form-control" type="number" step="0.01" [(ngModel)]="product.productAmount" placeholder="productAmount" />
+              <button class="btn btn-sm btn-danger" (click)="removeProduct(i)" [disabled]="products.length === 1">Sil</button>
+            </div>
+          </div>
+          <button class="btn btn-sm btn-secondary" (click)="addProduct()">+ Ürün ekle</button>
+
+          <h3>Müşteri <small>isteğe bağlı</small></h3>
+          <div class="form-row">
+            <div class="form-group"><label>fullName</label><input class="form-control" [(ngModel)]="customer.fullName" /></div>
+            <div class="form-group"><label>email</label><input class="form-control" [(ngModel)]="customer.email" /></div>
+            <div class="form-group"><label>phone</label><input class="form-control" [(ngModel)]="customer.phone" /></div>
+          </div>
+
+          <div class="action-group">
+            <button class="btn btn-lg" (click)="pay()" [disabled]="busy || !sdk || !intentId.trim()">pay</button>
+            <ng-container *ngTemplateOutlet="badge; context: { $implicit: 'pay' }"></ng-container>
+          </div>
+
+          <div class="next-step" *ngIf="activeMethod === 'pay' && step">
+            <ng-container *ngTemplateOutlet="stepActions"></ng-container>
+          </div>
+          <ng-container *ngTemplateOutlet="io; context: { $implicit: 'pay' }"></ng-container>
+        </div>
+      </section>
+    </div>
+
+    <!-- ========== Side: current step + log ========== -->
+    <aside class="side">
+      <section class="panel step-panel" *ngIf="step && activeMethod">
+        <h2>Bekleyen adım</h2>
+        <p class="muted">{{ activeMethod }}</p>
+        <div class="step-status" [class.ok]="step.success" [class.fail]="!step.success">
+          status: <b>{{ step.status }}</b> · success: <b>{{ step.success }}</b>
+        </div>
+        <ng-container *ngTemplateOutlet="stepActions"></ng-container>
+      </section>
+
+      <section class="panel debug-panel">
+        <h2>Log <small>{{ logs.length }}</small></h2>
+        <div class="action-group">
+          <button class="btn btn-sm btn-secondary" (click)="copyLogs()" [disabled]="!logs.length">Kopyala (JSON)</button>
+          <button class="btn btn-sm btn-secondary" (click)="clearLogs()" [disabled]="!logs.length">Temizle</button>
+        </div>
+        <p class="hint" *ngIf="!logs.length">Henüz çağrı yok.</p>
+        <details class="log-entry" *ngFor="let entry of logs">
+          <summary>
+            <span class="time">{{ entry.time | date: 'HH:mm:ss' }}</span>
+            <span class="title">{{ entry.title }}</span>
+            <span class="badge" [ngClass]="entry.outcome">{{ statusText(entry.outcome) }}</span>
+          </summary>
+          <ng-container *ngTemplateOutlet="callDetail; context: { $implicit: entry }"></ng-container>
+        </details>
+      </section>
+    </aside>
+  </div>
+
+  <!-- ========== Templates ========== -->
+
+  <ng-template #badge let-method>
+    <span class="badge" *ngIf="result(method) as r" [ngClass]="r.status">{{ statusText(r.status) }}</span>
+  </ng-template>
+
+  <!-- Request and response of a method, newest call first -->
+  <ng-template #io let-method>
+    <div class="response-section" *ngIf="result(method) as r">
+      <button class="toggle-btn" (click)="r.open = !r.open">
+        {{ r.open ? '▼' : '▶' }} İstek / cevap <small>({{ r.calls.length }} çağrı)</small>
+      </button>
+      <ng-container *ngIf="r.open">
+        <div class="call" *ngFor="let call of r.calls; let first = first" [class.latest]="first">
+          <div class="call-head">
+            <span class="time">{{ call.time | date: 'HH:mm:ss' }}</span>
+            <code>{{ call.title }}</code>
+            <span class="badge" [ngClass]="call.outcome">{{ statusText(call.outcome) }}</span>
+          </div>
+          <ng-container *ngTemplateOutlet="callDetail; context: { $implicit: call }"></ng-container>
+        </div>
+      </ng-container>
+    </div>
+  </ng-template>
+
+  <!-- One call in full: what the page passed to the SDK, what the SDK returned, and every HTTP
+       request the SDK made for it (bodies as sent and received) -->
+  <ng-template #callDetail let-call>
+    <div class="io-grid">
+      <div class="io-box">
+        <span class="io-label">SDK'ya verilen</span>
+        <pre>{{ call.request === undefined ? '—' : json(call.request) }}</pre>
+      </div>
+      <div class="io-box">
+        <span class="io-label">SDK'nın döndüğü</span>
+        <pre>{{ json(call.response) }}</pre>
+      </div>
+    </div>
+    <div class="http" *ngIf="call.http.length">
+      <span class="io-label">SDK'nın attığı HTTP istekleri ({{ call.http.length }})</span>
+      <details class="http-call" *ngFor="let h of call.http">
+        <summary>
+          <span class="service">{{ h.service }}</span>
+          <b>{{ h.method }}</b>
+          <span class="mono path">{{ h.path }}</span>
+          <span class="badge" [ngClass]="h.error || (h.status && h.status >= 400) ? 'failed' : h.status ? 'success' : 'loading'">
+            {{ h.error ? 'Ağ hatası' : (h.status ?? 'Bekliyor') }}
+          </span>
+          <span class="time" *ngIf="h.ms !== undefined">{{ h.ms }} ms</span>
+        </summary>
+        <div class="io-grid">
+          <div class="io-box">
+            <span class="io-label">Request headers</span>
+            <pre>{{ json(h.requestHeaders) }}</pre>
+            <span class="io-label">Request body</span>
+            <pre>{{ h.requestBody === undefined ? '—' : json(h.requestBody) }}</pre>
+          </div>
+          <div class="io-box">
+            <span class="io-label">Response body</span>
+            <pre>{{ h.error ? h.error : (h.responseBody === undefined ? '—' : json(h.responseBody)) }}</pre>
+          </div>
+        </div>
+      </details>
+    </div>
+  </ng-template>
+
+  <!-- What the page does next with the waiting step -->
+  <ng-template #stepActions>
+    <ng-container *ngIf="otpStep">
+      <p>Kod bekleniyor ({{ otpStep.kind }}).</p>
+      <button class="btn" (click)="otpDismissed = false">Kod penceresini aç</button>
+    </ng-container>
+    <ng-container *ngIf="threeDUrl">
+      <p>Banka 3D doğrulaması istiyor:</p>
+      <p class="mono break">{{ threeDUrl }}</p>
+      <p class="muted">3D'den döndükten sonra commit için aşağıdaki gövdeyi kullanın; sayfa yönlendirmede kaybolur.</p>
+    </ng-container>
+    <p class="ok-text" *ngIf="step?.status === 'ready_to_commit'">
+      Doğrulama bitti, para çekilmedi. Backend'den aşağıdaki gövdeyle commit edin.
+    </p>
+    <ng-container *ngIf="commitBody">
+      <span class="io-label">Commit gövdesi · POST /api/paywall/masterpass/payment/commit</span>
+      <pre>{{ commitBody }}</pre>
+      <div class="action-group">
+        <button class="btn btn-secondary btn-sm" (click)="copyCommitBody()">Commit gövdesini kopyala</button>
+        <button class="btn btn-sm" *ngIf="threeDUrl" (click)="redirect3d()">3D sayfasına git · step.redirect()</button>
+      </div>
+    </ng-container>
+    <p class="ok-text" *ngIf="step?.status === 'completed'">İşlem tamamlandı.</p>
+  </ng-template>
+
+  <!-- Card number, expiry, CVV and holder name; shared by addCard and pay -->
+  <ng-template #cardForm let-card>
+    <div class="card-grid">
+      <div class="form-group number">
+        <label>Kart numarası</label>
+        <input class="form-control mono" [(ngModel)]="card.number" placeholder="5400 6100 0000 0000" inputmode="numeric" />
+      </div>
+      <div class="form-group">
+        <label>Ay</label>
+        <select class="form-control" [(ngModel)]="card.expMonth">
+          <option value="" disabled>Ay</option>
+          <option *ngFor="let month of months" [value]="month">{{ month }}</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Yıl</label>
+        <select class="form-control" [(ngModel)]="card.expYear">
+          <option value="" disabled>Yıl</option>
+          <option *ngFor="let year of years" [value]="year">{{ year }}</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>CVV</label>
+        <input class="form-control mono" [(ngModel)]="card.cvv" maxlength="4" inputmode="numeric" />
+      </div>
+      <div class="form-group holder">
+        <label>Kart üzerindeki isim</label>
+        <input class="form-control" [(ngModel)]="card.holderName" />
+      </div>
+    </div>
+  </ng-template>
+
+  <!-- ========== Dialogs ========== -->
+
+  <div class="modal-backdrop" *ngIf="otpStep && !otpDismissed">
+    <div class="modal" role="dialog" aria-modal="true" *ngIf="otpStep as otp">
+      <h3>{{ otpTitle(otp.kind) }}</h3>
+      <p class="muted">{{ activeMethod }} · kalan yeniden gönderme hakkı: {{ otp.remainingResends }}</p>
+      <p class="alert" *ngIf="otp.lastError">{{ otpErrorText(otp.lastError) }}</p>
+      <input class="form-control otp-input" [(ngModel)]="otpCode" (keyup.enter)="submitOtp()"
+             autocomplete="one-time-code" inputmode="numeric" autofocus placeholder="••••••" />
+      <div class="modal-actions">
+        <button class="btn btn-secondary" (click)="otpDismissed = true" [disabled]="busy">Kapat</button>
+        <button class="btn" (click)="resendOtp()" [disabled]="busy || !otp.canResend">Tekrar gönder</button>
+        <button class="btn" (click)="submitOtp()" [disabled]="busy || !otpCode.trim()">Gönder</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" *ngIf="pendingRemoval" (click)="pendingRemoval = null">
+    <div class="modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <h3>Kart silinsin mi?</h3>
+      <p><b>{{ pendingRemoval.alias }}</b> · {{ pendingRemoval.maskedNumber }} Masterpass hesabından silinecek.</p>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" (click)="pendingRemoval = null">Vazgeç</button>
+        <button class="btn btn-danger" (click)="removeCard()">Sil · removeCard</button>
+      </div>
+    </div>
+  </div>
+</div>

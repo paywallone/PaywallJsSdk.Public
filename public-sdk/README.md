@@ -1,1543 +1,767 @@
-# Paywall JS SDK - Dokümantasyon
+# Paywall JavaScript SDK 2.0 — Masterpass
 
-Paywall JavaScript SDK, Masterpass ödeme entegrasyonu için geliştirilmiş, PCI-DSS uyumlu bir JavaScript kütüphanesidir. Bu SDK, kart bilgilerini güvenli bir şekilde işleyerek ödeme işlemlerini gerçekleştirmenizi sağlar.
+Ödeme sayfanıza Masterpass ile ödeme, kart yönetimi ve ön provizyon eklemek için kullanılan tarayıcı SDK'sı. Bu klasör SDK'nın `<script>` ile kullanılan dosyasını (`paywall-jssdk.2.0.0-alpha.0.umd.js`) ve dokümanını içerir. Talimatlı ödeme (recurring) şimdilik desteklenmez.
+
+2.0'da tutar, taksit ve sipariş kodu tarayıcıdan gelmez. Sunucunuz ödeme anında Paywall'da bir **intent** açar. Tarayıcıdaki SDK yalnızca kartı seçtirir ve doğrulamayı (SMS kodu, 3D) yaptırır. Doğrulama bitince SDK size commit için gereken değerleri verir; parayı sunucunuz bu değerlerle verdiği **commit** emriyle çeker. Tarayıcıyı kurcalayan biri tutarı değiştiremez; siparişiniz yalnızca sunucunuzun aldığı commit cevabıyla onaylanır.
+
+> **Sürüm durumu:** `2.0.0-alpha`. Paywall v2 servisleri (intent, ödeme başlatma ve bildirimi, commit) yayına alınana kadar servis alanları değişebilir. Kesin alanlar [developer.paywall.one](https://developer.paywall.one) servis sayfalarındadır.
 
 ## İçindekiler
 
-1. [Genel Bakış](#1-genel-bakış)
-2. [Kurulum](#2-kurulum)
-3. [Hızlı Başlangıç](#3-hızlı-başlangıç)
-4. [API Referansı](#4-api-referansı)
-5. [Response Formatları](#5-response-formatları)
-6. [Güvenlik ve PCI-DSS Uyumluluğu](#6-güvenlik-ve-pci-dss-uyumluluğu)
-7. [Hata Yönetimi](#7-hata-yönetimi)
-8. [Best Practices](#8-best-practices)
-9. [Örnekler](#9-örnekler)
-10. [TypeScript Desteği](#10-typescript-desteği)
-11. [Debugging](#11-debugging)
-12. [Sürüm Notları](#12-sürüm-notları)
-13. [Destek ve İletişim](#13-destek-ve-iletişim)
+- [Nasıl çalışır](#nasıl-çalışır)
+- [Ön koşullar](#ön-koşullar)
+- [Kurulum](#kurulum)
+- [Adım 1: Temp token alın (sunucu)](#adım-1-temp-token-alın-sunucu)
+- [Adım 2: SDK'yı başlatın ve hesap durumunu okuyun](#adım-2-sdkyı-başlatın-ve-hesap-durumunu-okuyun)
+- [Adım 3: Intent açın (sunucu)](#adım-3-intent-açın-sunucu)
+- [Adım 4: Ödemeyi başlatın ve adımları yönetin](#adım-4-ödemeyi-başlatın-ve-adımları-yönetin)
+- [Adım 5: Commit edin (sunucu)](#adım-5-commit-edin-sunucu)
+- [3D'li ödeme](#3dli-ödeme)
+- [Hesap ve kart işlemleri](#hesap-ve-kart-işlemleri)
+- [Yeni kartı kaydederek ödeme](#yeni-kartı-kaydederek-ödeme)
+- [Ön provizyonlu ödeme](#ön-provizyonlu-ödeme)
+- [API referansı](#api-referansı)
+- [Hatalar](#hatalar)
+- [Hata ve kenar durumları](#hata-ve-kenar-durumları)
+- [1.x sürümünden geçiş](#1x-sürümünden-geçiş)
+- [Yayın öncesi kontrol listesi](#yayın-öncesi-kontrol-listesi)
 
----
+## Nasıl çalışır
 
-## 1. Genel Bakış
+| # | Nerede | Ne olur |
+|---|---|---|
+| 1 | Sunucu | Sayfa açılırken Paywall'dan temp token alırsınız |
+| 2 | Tarayıcı | SDK temp token ile başlar, ödeyicinin Masterpass hesabını ve kartlarını okur |
+| 3 | Sunucu | Ödeyici "Öde"ye basınca tutarı kendi kaydınızdan okuyup intent açarsınız |
+| 4 | Tarayıcı | `pay()` ödemeyi başlatır; SDK gerekirse kod ister ya da 3D'ye yönlendirir. Doğrulama bitince adım `ready_to_commit` olur |
+| 5 | Sunucu | SDK'nın verdiği `sessionId` ve `masterpassPaymentId` ile commit edersiniz. Para bu çağrıyla çekilir; ödemeyi siparişe karşı doğrulayıp onaylarsınız |
 
-### 1.1. SDK'nın Amacı ve Kullanım Alanları
+Yazmanız gereken parçalar:
 
-Paywall JS SDK, e-ticaret sitelerinde ve web uygulamalarında Masterpass ödeme işlemlerini gerçekleştirmek için tasarlanmıştır. SDK şu özellikleri sunar:
+| Parça | Nerede | Ne yapar |
+|---|---|---|
+| Ödeme sayfası | Tarayıcı | SDK'yı başlatır, kartları gösterir, `pay` çağırır, dönen adıma göre ekranı yönetir |
+| Temp token | Sunucu | Sayfa açılırken `temptoken/sdk` çağırır, token'ı sayfaya verir |
+| Intent uç noktası | Sunucu | "Öde"ye basılınca tutarı kendi kaydından okur, intent açar |
+| Onay uç noktası | Sunucu | Commit eder, siparişi onaylar |
+| 3D dönüş adresi | Sunucu | Onay uç noktasıyla aynı fonksiyonu çağırır |
 
-- **Kart Kaydı**: Kullanıcıların kartlarını güvenli bir şekilde kaydetmesi
-- **Ödeme İşlemleri**: Manuel kart veya kayıtlı kart ile ödeme yapılması
-- **Kart Yönetimi**: Kayıtlı kartların listelenmesi, silinmesi
-- **Merchant Link**: Kullanıcıların merchant'a bağlanması
-- **3D Secure Desteği**: 3D Secure doğrulama akışı
-- **OTP Desteği**: Banka OTP doğrulama akışı
+Masterpass'e ve Paywall'un SDK servislerine giden çağrıları SDK yapar. Kart bilgisi yalnızca Masterpass'e gider; sunucunuza ve Paywall'a uğramaz.
 
-### 1.2. PCI-DSS Uyumluluğu ve Güvenlik Özellikleri
+## Ön koşullar
 
-SDK, PCI-DSS (Payment Card Industry Data Security Standard) uyumludur ve aşağıdaki güvenlik özelliklerini sağlar:
+- **Masterpass ödeme geçidi:** Üye işyerinizde tanımlı olmalıdır. APM tarafında Masterpass bağlantısı olması yetmez.
+- **Anahtarlar:** Temp token Public anahtarla; intent ve commit Private anahtarla çağrılır. Private anahtarı tarayıcıya vermeyin. Başlıklar için [yetkilendirme dokümanına](https://developer.paywall.one/client-side-servisler/2.-yetkilendirme-sdk) bakın.
+- **Ödeyici bilgisi:** Ödeyicinin sizdeki tekil kimliği (`UserId`) ve doğrulanmış telefon numarası (`UserPhone`).
+- **Dönüş adresi:** 3D doğrulamasından sonra ödeyicinin döneceği bir sayfa.
 
-- **Kart Bilgileri Şifreleme**: Kart numarası ve CVV bilgileri RSA ile şifrelenir
-- **Güvenli İletişim**: Tüm API çağrıları HTTPS üzerinden yapılır
-- **Veri Saklama**: Kart bilgileri SDK state'inde, loglarda veya storage'da tutulmaz
-- **Token Yönetimi**: Token'lar merchant backend'den alınır, SDK token üretmez
+## Kurulum
 
-### 1.3. Desteklenen Ödeme Yöntemleri
+Bu klasördeki `paywall-jssdk.2.0.0-alpha.0.umd.js` dosyası SDK'nın tarayıcıda doğrudan kullanılan halidir. Masterpass SDK'sı dosyanın içindedir; ayrıca bir dosya yüklemezsiniz. Dosya sayfaya `window.PaywallSDK` nesnesini ekler.
 
-- **Masterpass**: Masterpass ödeme yöntemi tam olarak desteklenmektedir
-
----
-
-## 2. Kurulum
-
-### 2.1. CDN Kullanımı
-
-SDK'yı CDN üzerinden yüklemek için HTML dosyanıza aşağıdaki script tag'ini ekleyin:
+1. `paywall-jssdk.2.0.0-alpha.0.umd.js` dosyasını indirin ve **kendi sunucunuzdan** yayınlayın. Ödeme sayfasındaki script kart bilgisine erişir; dosyanın sizin kontrolünüzde olması gerekir.
+2. Ödeme sayfanıza ekleyin:
 
 ```html
-<script src="https://cdn.example.com/paywall-jssdk.1.0.11.umd.js"></script>
-<script>
-   if (window.PaywallSDK && window.PaywallSDK.PaywallJsSdk) {
-      window.PaywallJsSdk = window.PaywallSDK.PaywallJsSdk;
-   }
+<script src="/js/paywall-jssdk.2.0.0-alpha.0.umd.js"></script>
+<script type="module">
+  const { PaywallSDK } = window;
+  const sdk = await PaywallSDK.create({ environment: 'prod', token: tempToken });
+  // ...
 </script>
 ```
 
-### 2.2. Local Dosya Kullanımı
+- **Sabit sürüm:** Dosya adındaki sürümü koruyun. Yeni sürüme geçerken dosyayı ve sayfadaki adı birlikte değiştirin.
+- **`integrity` (SRI):** Dosyayı bir CDN'den ya da başka bir alan adından yüklüyorsanız `integrity` ekleyin. Tarayıcı hash tutmazsa script'i çalıştırmaz. Hash'i dosyadan üretin:
 
-SDK dosyasını projenize indirip local olarak kullanabilirsiniz:
+```bash
+openssl dgst -sha384 -binary paywall-jssdk.2.0.0-alpha.0.umd.js | openssl base64 -A
+```
 
 ```html
-<script src="/path/to/paywall-jssdk.1.0.11.umd.js"></script>
-<script>
-   if (window.PaywallSDK && window.PaywallSDK.PaywallJsSdk) {
-      window.PaywallJsSdk = window.PaywallSDK.PaywallJsSdk;
-   }
-</script>
+<script src="https://cdn.example.com/paywall-jssdk.2.0.0-alpha.0.umd.js"
+        integrity="sha384-ÜRETTİĞİNİZ_HASH" crossorigin="anonymous"></script>
 ```
 
-### 2.3. TypeScript Desteği
+- **Örnekler:** Bu dokümandaki tarayıcı örnekleri `await` kullanır. Kodunuzu `<script type="module">` içinde ya da bir `async` fonksiyonda çalıştırın.
+- **TypeScript ve npm:** Build sistemi kullanıyorsanız aynı SDK'yı npm paketi olarak kurabilirsiniz (`npm install @paywallone/js-sdk`); tipler pakete dahildir.
 
-TypeScript kullanıyorsanız, type definitions dosyasını projenize ekleyin:
+### Ortamlar
 
-```typescript
-// paywall-sdk.d.ts
-declare global {
-   interface Window {
-      PaywallJsSdk: PaywallJsSdkType;
-   }
-}
+| `environment` | Paywall API | Masterpass |
+|---|---|---|
+| `prod` | `https://payment-api.paywall.com.tr` | Canlı |
+| `test` | `https://test-payment-api.itspaywall.com` | Test |
+| `dev` | `https://dev-payment-api.itspaywall.com` | Test |
 
-interface PaywallJsSdkType {
-   InitPaywallSdk: (params: {
-      token: string;
-      environment: 'dev' | 'test' | 'prod';
-      includeMasterpassSession?: boolean;
-   }) => Promise<SdkResponse>;
-   // ... diğer metodlar
-}
+Sunucu çağrılarınızda da aynı ortamın Paywall adresini kullanın. Temp token'daki Masterpass oturumu farklı bir Masterpass ortamı belirtiyorsa SDK onu kullanır.
 
-export {};
+### İçerik Güvenliği Politikası (CSP)
+
+Sayfanızda CSP varsa SDK'nın çağırdığı adreslere `connect-src` ile izin verin:
+
+| Ortam | Paywall | Masterpass |
+|---|---|---|
+| `prod` | `https://payment-api.paywall.com.tr` | `https://mp-sdk.masterpassturkiye.com` |
+| `test` | `https://test-payment-api.itspaywall.com` | `https://mp-test-sdk.masterpassturkiye.com` |
+| `dev` | `https://dev-payment-api.itspaywall.com` | `https://mp-test-sdk.masterpassturkiye.com` |
+
+Masterpass oturumunuz UAT ortamındaysa `https://mp-uat-sdk.masterpassturkiye.com` adresine de izin verin. SDK `eval` kullanmaz; `'unsafe-eval'` gerekmez.
+
+```
+Content-Security-Policy: script-src 'self'; connect-src 'self' https://payment-api.paywall.com.tr https://mp-sdk.masterpassturkiye.com
 ```
 
----
+SDK dosyasını başka bir alan adından yüklüyorsanız o adresi `script-src` listesine ekleyin.
 
-## 3. Hızlı Başlangıç
+## Adım 1: Temp token alın (sunucu)
 
-### 3.1. Minimum Çalışan Kod Örneği
+Sayfa açılırken sunucunuz Paywall'dan bir temp token alır. Bu, 1.x'teki servisin aynısıdır.
 
-```typescript
-// 1. Tek adımda SDK, Session ve Provider'ı hazırla
-const result = await PaywallJsSdk.InitPaywallSdk({
-  environment: 'test',
-  token: 'TOKEN_FROM_BACKEND',  // Backend'den temp token + Masterpass session
-  includeMasterpassSession: true
-});
+**İstek:** `POST /api/paywall/temptoken/sdk` — Public anahtar
 
-// 2. Provider'ı initialize et
-await PaywallJsSdk.providers.masterpass.init();
+```json
+{
+  "ClientCardSave": true,
+  "ThreeDSession": false,
+  "ClientSdk": true,
+  "ScopeBased": false,
+  "Scope": 0,
+  "ExpiryMin": 1440,
+  "IncludeMasterpassSession": true,
+  "MasterpassSession": {
+    "ReferenceCode": "b0a6c1f4-3f0e-4a3b-9f0d-0a7c2f1d5e11",
+    "UserId": "uye-12345",
+    "UserPhone": "905xxxxxxxxx",
+    "Force3D": false,
+    "PhoneVerifiedByMerchant": true
+  }
+}
+```
 
-// 3. Ödeme yap (kayıtlı kart ile)
-const payment = await PaywallJsSdk.payment.init({
-  sessionId: result.data.body.Masterpass.SessionId,
-  paymentSource: 'REGISTERED_CARD',
-  paymentDetail: {
-    amount: 100.00,
-    currencyId: 1, // TRY. Para birimi listesi: https://developer.paywall.one/sistem-verileri/para-birimleri
-    merchantUniqueCode: 'ORDER-001',
-    trackingCode: 'TRACK-001',
-    successUrl: 'https://merchant.com/success',
-    failUrl: 'https://merchant.com/fail',
-    clientIp: '192.168.1.1',
-    installment: 1
-  },
-  card: {
-    cardAlias: 'MyCard',
-    cardBin: '540667',
-    cardMasked: '540667******0001',
-    ownerName: 'John Doe'
-  },
-  cardData: {
-    cardAlias: 'MyCard'
-  },
-  products: [
+**Cevap:**
+
+```json
+{
+  "ErrorCode": 0,
+  "Result": true,
+  "Body": {
+    "Token": "eyJhbGciOi...",
+    "ExpiryDateTime": "2026-11-06T19:00:00"
+  }
+}
+```
+
+- `Body.Token`'ı sayfaya verin. Başka bir alanı sayfaya taşımanız gerekmez; SDK oturum bilgisini bu token ile kendisi okur.
+- `UserPhone`, ödeyicinin Masterpass hesabını bulmak için kullanılır. `UserId` ve `UserPhone` SDK fonksiyonlarına parametre olarak verilmez; her zaman bu oturumdan okunur.
+- `Force3D: true` gönderirseniz bu oturumdaki bütün ödemeler 3D ile doğrulanır. Ödeme bazında değiştirilemez.
+- `IncludeMasterpassSession: true` zorunludur. Masterpass oturumu olmayan token ile SDK başlamaz (`MASTERPASS_SESSION_MISSING`).
+
+## Adım 2: SDK'yı başlatın ve hesap durumunu okuyun
+
+```js
+const { PaywallSDK } = window;
+
+const sdk = await PaywallSDK.create({ environment: 'prod', token: tempToken });
+const account = await sdk.masterpass.getAccount();
+```
+
+`create` temp token'ı doğrular ve SDK'yı tek çağrıda hazır hale getirir. Yeni bir temp token aldığınızda `create` ile yeni bir örnek oluşturun.
+
+`getAccount()` cevabı:
+
+```json
+{
+  "state": "LINKED",
+  "cards": [
     {
-      productId: 'PROD-001',
-      productName: 'Product 1',
-      productAmount: 100.00
+      "alias": "Maaş kartım",
+      "maskedNumber": "540061******1616",
+      "bin": "540061",
+      "type": "Credit",
+      "isDefault": true,
+      "isExpired": false
     }
   ]
-});
-
-// 4. Response handling
-if (payment.success && payment.data.status === 'SUCCESS') {
-  console.log('Ödeme başarılı!');
-} else if (payment.data.status === 'ACTION_REQUIRED') {
-  if (payment.data.actionType === '3D') {
-    window.location.href = payment.data.redirectUrl;
-  }
 }
 ```
 
-### 3.2. Temel Ödeme Akışı
+| `state` | Anlamı | Sayfada ne gösterilir |
+|---|---|---|
+| `NO_ACCOUNT` | Ödeyicinin Masterpass hesabı yok | Yeni kart formu. Ödeyici isterse kartını kaydederek öder; hesap o anda oluşur |
+| `NOT_LINKED` | Hesabı var ama bu üye işyerine bağlı değil | "Masterpass kartlarımı kullan" seçeneği. [`link()`](#hesabı-bağlama-link) çağrılır |
+| `LINKED` | Hesap bağlı | `account.cards` listesi. Ödeyici kart seçer, kart ekleyebilir ya da silebilir |
 
-1. **Backend**: Merchant backend'de Masterpass session oluştur, token içine ekle
-2. **SDK Init**: `PaywallJsSdk.InitPaywallSdk()` ile SDK başlat + Session bilgilerini otomatik al
-3. **Provider Init**: `PaywallJsSdk.providers.masterpass.init()` ile provider'ı initialize et
-4. **Payment**: `PaywallJsSdk.payment.init()` veya `PaywallJsSdk.payment.registerAndPurchase()` ile ödeme yap
-5. **Response Handling**: Response'u kontrol edip gerekli aksiyonları al
+`cards` yalnızca `LINKED` durumda doludur.
 
-**✅ AVANTAJ:** Session bilgileri otomatik SDK'da, manuel işlem gerekmez!
+## Adım 3: Intent açın (sunucu)
 
-**⚠️ Önemli:** Session oluşturma işlemi **merchant backend tarafından** yapılmalıdır.
+Ödeyici "Öde"ye basınca sayfa sunucunuza yalnızca siparişi ve seçilen taksiti söyler. Tutarı sunucunuz kendi kaydından okur ve Paywall'da intent açar.
 
----
+**İstek:** `POST /api/paywall/masterpass/v2/intent` — Private anahtar
 
-## 4. API Referansı
-
-### 4.1. Initialization
-
-#### `PaywallJsSdk.InitPaywallSdk(config)`
-
-**📚 Detaylı Dokümantasyon:** https://developer.paywall.one/client-side-servisler/2.-yetkilendirme-sdk
-
-Backend'den alınan temp token ile SDK'yı tek adımda başlatır. **Merchant backend'de oluşturulan Masterpass session bilgilerini** otomatik olarak SDK'ya taşır.
-
-**🎯 ÖZELLİKLER:**
-
-✅ **Otomatik Session Yönetimi:** SessionId, userId, userPhone otomatik SDK'da hazır
-✅ **Daha Az Kod:** Manuel session taşıma kodları gereksiz
-✅ **Daha Az Hata:** Session bilgilerini elle set etme hatası riski yok
-✅ **Hızlı Entegrasyon:** Tek adımda SDK + Session hazır
-✅ **Bakım Kolaylığı:** Session parametrelerini her yerde manuel geçmenize gerek yok
-
-**📌 ÖNEMLİ:** Tüm session bilgileri otomatik olarak SDK tarafından yönetilir. **Manuel kod yazmaya gerek yoktur!**
-
-**Parametreler:**
-
-| Parametre | Tip | Zorunlu | Açıklama |
-|-----------|-----|---------|----------|
-| `environment` | `'dev' \| 'test' \| 'prod'` | ✅ | SDK ortamı |
-| `token` | string | ✅ | Backend'den alınan temp token |
-| `includeMasterpassSession` | boolean | ❌ | `true` ise backend'den Masterpass session bilgileri de beklenir (default: `false`) |
-
-**Response:**
-
-```typescript
+```json
 {
-  success: true,
-  data: {
-    sdkInitialized: true,
-    hasMasterpassSession: true,  // includeMasterpassSession=true ise
-    body: {
-      Token: string,
-      Masterpass: {
-        SessionId: string,
-        MasterpassToken: string,
-        UserId: string,
-        UserPhone: string
-      }
-    }
+  "HalfPayment": false,
+  "PaymentDetail": {
+    "Amount": 1000.0,
+    "MerchantUniqueCode": "siparis-123",
+    "TrackingCode": "takip-123",
+    "CurrencyId": 1,
+    "Installment": 1
+  },
+  "UserPhone": "905xxxxxxxxx"
+}
+```
+
+| Alan | Zorunlu | Anlamı |
+|---|---|---|
+| `PaymentDetail.Amount` | Evet | Çekilecek tutar, sıfırdan büyük |
+| `PaymentDetail.MerchantUniqueCode` | Evet | Sipariş kodu, en fazla 250 karakter. Sorgulama, iptal, iade ve provizyon işlemleri sonradan bu kodla yapılır |
+| `PaymentDetail.TrackingCode` | Hayır | Takip kodu, en fazla 250 karakter |
+| `PaymentDetail.CurrencyId`, `Installment` | Evet | Para birimi ve taksit sayısı |
+| `HalfPayment` | Hayır | `true` ise ödeme ön provizyon olarak alınır; bu durumda `Installment` 1 olmalıdır. Varsayılan `false` |
+| `UserPhone` | Evet | Ödeyicinin telefonu, en fazla 15 karakter. Temp token alırken verdiğiniz `MasterpassSession.UserPhone` ile aynı olmalıdır |
+
+**Cevap:**
+
+```json
+{
+  "ErrorCode": 0,
+  "Result": true,
+  "Body": {
+    "MasterpassIntentId": "0f0e8a52-6f6f-4c0e-9b56-5d1c2a7e9d11",
+    "ExpiryDateTime": "2026-11-05T19:15:00"
   }
 }
 ```
 
-**Kullanım Örneği:**
+**Hata cevabı** (örneğin sipariş kodu daha önce kullanıldıysa):
 
-```typescript
-// 1. Backend'den temp token al (Masterpass session dahil)
-const backendResponse = await fetch('https://your-backend.com/api/paywall/temptoken/sdk', {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({
-    IncludeMasterpassSession: true,
-    MasterpassSession: {
-      ReferenceCode: Date.now().toString(),
-      UserId: 'USER_123',
-      UserPhone: '905437892802',
-      Force3D: false,
-      PhoneVerifiedByMerchant: true
-    }
-  })
-});
-
-const backendData = await backendResponse.json();
-const token = backendData.body.Token;
-
-// 2. SDK'yı tek adımda başlat - SESSION BİLGİLERİ OTOMATİK GELİR!
-const result = await PaywallJsSdk.InitPaywallSdk({
-  environment: 'test',
-  token: token,
-  includeMasterpassSession: true
-});
-
-if (!result.success) {
-  console.error('Init hatası:', result.message);
-  return;
+```json
+{
+  "ErrorCode": 4,
+  "Result": false,
+  "Message": "Merchant Unique Code Already Exist",
+  "Body": { "MasterpassIntentId": "00000000-0000-0000-0000-000000000000", "ExpiryDateTime": "0001-01-01T00:00:00" }
 }
-
-// 3. Provider init
-await PaywallJsSdk.providers.masterpass.init();
-
-// 4. Artık ödeme yapılabilir - SessionId'yi elle geçmenize gerek yok!
-console.log('SDK hazır! SessionId:', result.data.body.Masterpass.SessionId);
-
-// ✅ AVANTAJ: Her payment çağrısında sessionId'yi manuel set etmenize GEREK YOK!
-// SDK otomatik olarak session bilgilerini kullanır.
 ```
 
-**ÖNEMLİ NOTLAR:**
+Hata cevabında da `Body` doludur. Sonuca `Body`'ye bakarak değil, yalnızca `Result`'a bakarak karar verin.
 
-1. **Temp token backend'den alınmalıdır** - SDK token üretmez
-2. **`includeMasterpassSession: true`** olmalıdır:
-   - Backend'den Masterpass session bilgileri gelir
-   - SDK otomatik olarak session state'ini set eder
-   - **Artık sessionId'yi kod tarafında manuel set etmenize GEREK YOK!**
-   - `providers.masterpass.init()` manuel olarak çağrılmalıdır (SDK otomatik çağırmaz)
-3. **Response'ta `userId` ve `userPhone` bilgileri varsa**: SDK test uygulamasında bu değerler otomatik form alanlarına doldurulur
+Örnek sunucu kodu (Node.js). Dönüş adreslerini ve ürün listesini de sunucunuz hazırlar ve sayfaya intent ID ile birlikte verir; sayfa bunları kendisi oluşturmaz:
 
----
-
-### 4.2. Masterpass Provider
-
-**Session Yönetimi:**
-
-1. **Session oluşturma** **merchant backend tarafından** yapılmalıdır
-2. Session bilgileri `InitPaywallSdk()` ile otomatik olarak SDK'ya taşınır
-
-**Kullanım:**
-
-```typescript
-// 1. Merchant backend'de session oluştur ve token içine ekle
-// 2. Backend'den token al (içinde session bilgileri var)
-const tokenFromBackend = await fetch('/api/create-session-with-token');
-
-// 3. SDK'yı başlat - Session bilgileri otomatik gelir
-const result = await PaywallJsSdk.InitPaywallSdk({
-  environment: 'test',
-  token: tokenFromBackend,
-  includeMasterpassSession: true
+```js
+app.post('/orders/:id/intent', async (req, res) => {
+  const order = await orders.get(req.params.id);
+  const installment = allowedInstallment(order, req.body.installment); // taksiti sunucuda doğrulayın
+  const r = await paywall.post('/api/paywall/masterpass/v2/intent', {
+    HalfPayment: false,
+    PaymentDetail: {
+      Amount: order.total,
+      MerchantUniqueCode: order.code,
+      CurrencyId: 1,
+      Installment: installment,
+    },
+    UserPhone: order.customerPhone,
+  }, PRIVATE_KEYS);
+  if (!r.Result) return res.status(400).json({ message: r.Message });
+  await orders.update(order.id, { intentId: r.Body.MasterpassIntentId });
+  res.json({
+    intentId: r.Body.MasterpassIntentId,
+    successUrl: `${SITE}/orders/${order.id}/return`,
+    failUrl: `${SITE}/orders/${order.id}/return`,
+    products: order.items.map((item) => ({
+      productId: item.sku, productName: item.name, productAmount: item.total,
+    })),
+  });
 });
-
-// 4. Session bilgileri otomatik parse edilir - ELLE SET ETMEYE GEREK YOK!
-const sessionId = result.data.body.Masterpass.SessionId;
-const masterpassToken = result.data.body.Masterpass.MasterpassToken;
 ```
 
-#### Kart İşlemleri
+- **Tutar:** Tarayıcıdan gelen tutarı kullanmayın. Taksit tarayıcıdan gelir, ama sunucuda doğrulanmalıdır.
+- **Intent ID'yi siparişin yanına yazın:** Hangi denemenin hangi intent ile yapıldığını izlersiniz. Commit ise intent ID ile değil, SDK'nın verdiği değerlerle yapılır ([Adım 5](#adım-5-commit-edin-sunucu)).
+- **Zamanlama:** Intent'i "Öde"ye basılınca açın, sayfa açılırken değil. Intent 15 dakika geçerlidir.
+- **Her deneme yeni intent:** Bir intent ile yalnızca bir kez ödeme başlatılabilir. Ödeyici yeniden denerse (başarısız deneme, süresi dolan intent, değişen sepet ya da taksit) sunucunuz yeni intent açar. Adım 4'teki örnek bunu zaten yapar: "Öde"ye her basışta önce intent açılır.
+- **Sipariş kodu:** Aynı `MerchantUniqueCode` ile yeni intent açtığınızda o kodun açık intent'i iptal edilir ve yenisi açılır. Aynı gün o kodla intent'siz (1.x) bir ödeme ya da başarılı veya bloke edilmiş bir 2.0 ödemesi varsa intent açılmaz (`ErrorCode: 4`, `Merchant Unique Code Already Exist`).
 
-##### `PaywallJsSdk.providers.masterpass.AddCard(params)`
+## Adım 4: Ödemeyi başlatın ve adımları yönetin
 
-Kart ekler. Kart bilgileri RSA ile şifrelenerek gönderilir.
+```js
+async function onPayClick(source) {
+  // Intent ID, dönüş adresleri ve ürünler sunucunuzdan gelir (Adım 3)
+  const { intentId, successUrl, failUrl, products } = await post(`/orders/${orderId}/intent`, { installment });
+  let step = await sdk.masterpass.pay({ intentId, source, successUrl, failUrl, products });
 
-**Parametreler:**
+  while (step.status === 'otp_required') {
+    const input = await askCode(step); // ödeyici kodu girer ya da "tekrar gönder" der
+    step = input.resend ? await step.resend() : await step.submit(input.code);
+  }
 
-| Parametre | Tip | Zorunlu | Açıklama |
-|-----------|-----|---------|----------|
-| `accountKey` | string | ✅ | Kullanıcı account key (genellikle telefon numarası) |
-| `accountKeyType` | string | ✅ | Account key tipi: `'Msisdn'` |
-| `userId` | string | ✅ | Kullanıcı ID (maksimum 101 karakter) |
-| `accountAliasName` | string | ✅ | Kart için alias adı (maksimum 41 karakter) |
-| `cardHolderName` | string | ✅ | Kart sahibi adı (maksimum 51 karakter) |
-| `cardNumber` | string | ✅ | Kart numarası (RSA ile şifrelenecek) |
-| `expiryDate` | string | ✅ | Son kullanma tarihi (MMYY formatında, örn: `'2612'`) |
-| `cvv` | string | ✅ | CVV kodu (RSA ile şifrelenecek) |
-| `requestReferenceNumber` | string | ✅ | İstek referans numarası (benzersiz) |
-| `deviceFingerPrint` | string | ❌ | Cihaz parmak izi (opsiyonel, boş string olabilir) |
+  if (!step.success) return showError(step.message, step.retryable);
+  if (step.status === 'redirect_3d') {
+    // Sayfa bankaya gidince kaybolur: commit değerlerini önce sunucunuza kaydedin
+    await post(`/orders/${orderId}/commit-params`, step.commit);
+    return step.redirect();
+  }
+  if (step.status === 'ready_to_commit') return showResult(await post(`/orders/${orderId}/confirm`, step.commit));
+}
+```
 
-**Örnek:**
+`pay` tutar, taksit ve sipariş kodu almaz; bunlar intent'ten gelir. Ödeme başlatılırken Paywall'a gidecek sipariş bilgilerini ise `pay` taşır:
 
-```typescript
-const result = await PaywallJsSdk.providers.masterpass.AddCard({
-  accountKey: '905437892802',
-  accountKeyType: 'Msisdn',
-  userId: 'USER_123',
-  accountAliasName: 'My Card',
-  cardHolderName: 'John Doe',
-  cardNumber: '5528790000000008',
-  expiryDate: '2612', // MMYY formatında
+| Parametre | Zorunlu | Anlamı |
+|---|---|---|
+| `intentId` | Evet | Sunucunuzun açtığı intent'in ID'si |
+| `source` | Evet | Ödemenin yapılacağı kart (aşağıda) |
+| `successUrl`, `failUrl` | Evet | 3D sonrası ödeyicinin döneceği adresler; `http` ya da `https` ile başlayan tam adres |
+| `products` | Evet | En az bir ürün: `productId`, `productName`, `productAmount`; isteğe bağlı `productCategory`, `productDescription`. Tutarların toplamı intent tutarına eşit olmalıdır, yoksa Paywall ödemeyi başlatmaz |
+| `customer` | Hayır | `fullName`, `phone`, `email`, `country`, `city`, `address`, `identityNumber`, `taxNumber`. Gönderilmeyen alanları Paywall doldurur |
+| `marketPlace` | Hayır | Yalnızca pazaryeri üye işyerleri: `basketAmount`, `basketDiscountType`, `basketDiscountValue`, `basketCargoType`, `basketCargoValue`. Pazaryerinde ürünlerde `memberId` ve hakediş alanları da kullanılır |
+
+Bu bilgileri sayfada oluşturmayın; sunucunuzdan alın. Sayfadaki koda ödeyici müdahale edebilir: tutar intent'te sabit olduğu için değişmez, ama dönüş adresi ya da pazaryerinde hakediş dağılımı gibi alanlar değişebilir. SDK bu değerleri doğrular (adres biçimi, ürünlerin dolu olması); geçersizse ağ çağrısı yapmadan `INVALID_PARAMETER` ile `failed` döner.
+
+Hangi Masterpass servisinin çağrılacağını SDK `source` değerinden kendisi seçer:
+
+| Durum | `source` |
+|---|---|
+| Kayıtlı kart | `{ type: 'saved', alias: 'Maaş kartım' }` |
+| Yeni kart, kaydetmeden | `{ type: 'new', card }` |
+| Yeni kart, kaydederek | `{ type: 'new', card, save: { alias: 'Kart adı' } }` |
+
+Kayıtlı kartla ödemede SDK kartın BIN'ini ve maskeli numarasını `getAccount()`'un okuduğu listeden alır. Sayfa listeyi okumadıysa SDK bir kez kendisi okur. Hesapta o adla kart yoksa `pay` `CARD_NOT_FOUND` ile `failed` döner.
+
+Kart kaydetme yöntemlerinin farkı [Yeni kartı kaydederek ödeme](#yeni-kartı-kaydederek-ödeme) bölümündedir.
+
+`card` nesnesi `pay` ve `addCard` için aynıdır:
+
+```js
+const card = {
+  number: '5555 5555 5555 4444', // boşluk ve tire olabilir
+  expMonth: 12,                  // 1-12, sayı ya da metin
+  expYear: 2028,                 // 2 ya da 4 hane
   cvv: '123',
-  requestReferenceNumber: '111111111111',
-  deviceFingerPrint: ''
+  holderName: 'Ada Lovelace',
+};
+```
+
+SDK kartı Masterpass'e göndermeden önce kontrol eder (Luhn, son kullanma tarihi, CVV, isim). Geçersizse ağ çağrısı yapmadan `failed` döner.
+
+### Adımlar
+
+Akış başlatan her fonksiyon bir **adım** döner. Sayfanız Masterpass kodlarını bilmek zorunda kalmaz; yalnızca `step.success` ve `step.status` alanlarına bakar.
+
+Her adımda `success` alanı vardır. Yalnızca `failed` adımında `false`'tur; kod istenmesi ya da 3D yönlendirmesi hata değildir, bu adımlarda `true`'dur. Hata olup olmadığını `success`, sırada ne yapılacağını `status` söyler.
+
+> **`success: true` paranın çekildiği anlamına gelmez.** Para yalnızca sunucunuzun commit çağrısıyla çekilir; siparişi yalnızca commit cevabı `Result: true` ise onaylayın.
+
+| `status` | `success` | Anlamı | Alanlar | Metotlar | Sayfa ne yapar |
+|---|---|---|---|---|---|
+| `otp_required` | `true` | Ödeyiciden bir kod bekleniyor | `kind`, `canResend`, `remainingResends`, `lastError` | `submit(code)`, `resend()` | Kodu ister; `submit` ya da `resend` çağırır, dönen yeni adıma bakar |
+| `redirect_3d` | `true` | Ödeyici bankanın 3D sayfasına gidecek | `url`, `commit` | `redirect()` | `commit`'i sunucusuna kaydeder, sonra `redirect()` çağırır. Akışı dönüş adresinde sunucunuz sürdürür |
+| `ready_to_commit` | `true` | Doğrulama bitti, Paywall işlem bilgisini aldı. **Para çekilmedi** | `commit` | — | `commit`'i sunucusuna gönderip "onayla" der |
+| `completed` | `true` | Para hareketi olmayan işlem bitti (kart ekleme, kart silme, hesap bağlama) | `result` | — | Ekranı günceller |
+| `failed` | `false` | İşlem ilerleyemedi | `code`, `message`, `origin`, `retryable` | — | Mesaj gösterir; `retryable` ve `code`'a göre davranır |
+
+- `ready_to_commit`, `completed` ve `failed` son durumlardır.
+- `commit` alanı `{ sessionId, masterpassPaymentId }` taşır; sunucunuz commit'i bu iki değerle yapar. Bunlar yalnızca tarayıcıda vardır: ödeme kimliği ödeme başlatılırken üretilir, oturum da o sırada yenilenebilir.
+- `pay` için "başarılı" anlamına gelen bir durum yoktur. Ödemenin son durumu `ready_to_commit`'tir; para commit ile çekilir.
+- **Bir adım tek bir sonraki adıma götürür.** `submit` ve `resend` yeni bir adım döner; eskisini bırakın. Aynı adımda yalnızca ilk çağrı çalışır; sonraki çağrılar (örneğin çift tıklama) aynı sonraki adımı döner.
+- Akış başlatan fonksiyonlar hata fırlatmaz; her durumda bir adım döner.
+
+### Kod adımı (`otp_required`)
+
+`kind`, ödeyiciden ne isteneceğini söyler:
+
+| `kind` | Ödeyiciden istenen | Tekrar gönderilebilir mi |
+|---|---|---|
+| `BANK` | Bankasının telefonuna gönderdiği kod | Evet |
+| `MASTERPASS` | Masterpass'in telefonuna gönderdiği kod (telefon doğrulaması) | Evet |
+| `RTA` | RTA doğrulama kodu | Hayır |
+| `CVV` | Kartın güvenlik kodu | Hayır |
+
+- "Kodu tekrar gönder" seçeneğini `step.canResend` doğruysa gösterin. Bir doğrulamada en çok üç kez yeniden gönderilebilir; kalan hak `step.remainingResends` alanındadır.
+- Bir doğrulamadan sonra bir başkası gelebilir (örneğin önce Masterpass kodu, sonra banka kodu; ya da koddan sonra 3D). `submit` her seferinde yeni bir adım döndüğü için yukarıdaki döngü bunu kendiliğinden karşılar.
+
+Dönen adımda `lastError` doluysa, adım reddedilen bir `submit` ya da `resend` sonucunda gelmiştir. Boşsa (`null`) yeni bir doğrulama ya da yeni gönderilmiş bir koddur:
+
+| `lastError` | Anlamı | Sayfa ne yapar |
+|---|---|---|
+| `INVALID_CODE` | Kod yanlış girildi | Kodu yeniden ister |
+| `CODE_LOCKED` | Kod üç kez yanlış girildi ve kapandı; doğru kod da artık kabul edilmez | `resend()` ile yeni kod ister |
+| `TOO_SOON` | Yeniden gönderme çok erken istendi | Mesaj gösterir; ödeyici elindeki kodu girebilir |
+| `LIMIT_REACHED` | Yeniden gönderme hakkı doldu | Mesaj gösterir; ödeyici elindeki kodu girebilir |
+
+Kod kapandıysa ve yeniden gönderme hakkı da bittiyse adım `failed` (`CODE_LOCKED`) olur; ödemeyi baştan başlatın.
+
+### Başarısız adım (`failed`)
+
+| Alan | Anlamı |
+|---|---|
+| `code` | Sayfanın dallanacağı sabit kod. Tam liste: [Hatalar](#hatalar) |
+| `message` | Ödeyiciye gösterilebilecek açıklama |
+| `origin` | Hatayı kimin ürettiği: `SDK`, `PAYWALL` ya da `MASTERPASS` |
+| `retryable` | Ödemenin (yeni bir intent ile) yeniden denenip denenemeyeceği |
+| `cause` | Hata ayıklama içindir. `UNEXPECTED_ERROR`'da altındaki asıl hatayı; Masterpass hatalarında Masterpass'in (`{ code, message, httpStatus }`), Paywall hatalarında Paywall'ın (`{ code, message }`) asıl cevabını taşır. `JSON.stringify` çıktısında görünmez; ödeyiciye göstermeyin. `PaywallSdkError` da aynı alanı taşır |
+
+Bir intent ile yalnızca bir kez ödeme başlatılabilir. Bu yüzden her yeniden deneme, sunucunuzdan **yeni bir intent** alıp `pay`'i yeniden çağırmaktır. `retryable` bunun anlamlı olup olmadığını söyler; başarıyı garanti etmez.
+
+- `true`: Ödeyiciye "tekrar dene" sunun. Tekrar denerken önce yeni intent açın; ödeyici başka bir kart da seçebilir.
+- `false`: Yeniden denemek işe yaramaz. Ne yapacağınızı `code` söyler:
+
+| `code` | Anlamı | Sayfa ne yapar |
+|---|---|---|
+| `INTENT_PAID` | Sipariş zaten ödenmiş ya da aynı gün o sipariş koduyla ödeme yapılmış | Ödemeyi yeniden başlatmaz; siparişin durumunu sunucusundan okur |
+| `PAYMENT_IN_PROGRESS` | Bu sipariş için devam eden bir ödeme var | Siparişin durumunu sunucusundan okur |
+| `INTENT_USER_MISMATCH` | Intent başka bir ödeyicinin telefonuyla açılmış | Intent'i temp token'daki telefonla açtığınızı kontrol eder |
+| `INTEGRATION_ERROR` | Üye işyeri ya da Paywall tanımında sorun var | Genel bir mesaj gösterir, Paywall'a bildirir |
+| `SESSION_EXPIRED` | Temp token'ın ya da Masterpass oturumunun süresi doldu | Yeni temp token alır, `PaywallSDK.create` ile SDK'yı yeniden başlatır |
+
+```js
+if (step.status === 'failed') {
+  if (step.code === 'SESSION_EXPIRED') {
+    // yeni temp token ile PaywallSDK.create
+  } else if (step.retryable) {
+    showError(step.message, true); // "tekrar dene": sunucudan yeni intent alıp pay'i yeniden çağırın
+  } else {
+    showError(step.message, false); // siparişin durumunu sunucudan okuyun
+  }
+}
+```
+
+`pay` sırasında zaman aşımı ya da bağlantı hatası olursa (`TIMEOUT`, `NETWORK_ERROR`) para çekilmemiştir; para yalnızca commit ile çekilir. Yeni intent ile yeniden denemek güvenlidir.
+
+## Adım 5: Commit edin (sunucu)
+
+Sayfa `ready_to_commit` aldığında adımın `commit` alanını (`sessionId`, `masterpassPaymentId`) sunucunuza gönderir. Sunucunuz bu iki değerle commit eder. Tutar ve taksit intent'ten gelir; commit isteğinde yoktur.
+
+**İstek:** `POST /api/paywall/masterpass/payment/commit` — Private anahtar
+
+```json
+{
+  "SessionId": "e90d151a-3174-453d-8c77-90429fbf5621",
+  "MasterpassPaymentId": "5063bc94-9532-420f-bacd-d24ac8a1cd37"
+}
+```
+
+**Cevap:** 1.x commit cevabıyla aynıdır. `Result: true` ise para çekilmiş (ön provizyonda bloke edilmiş), `Result: false` ise çekilmemiştir.
+
+**Ödemenin bu siparişe ait olduğunu doğrulayın.** Commit değerleri tarayıcıdan gelir. Ödeyici, ucuz bir siparişte aldığı değerleri pahalı bir siparişin onay isteğine koyabilir; commit başarılı olur, ama çekilen para ucuz siparişindir. Bu yüzden siparişi commit cevabına bakarak hemen onaylamayın: `private/query/v2` ile siparişinizin `MerchantUniqueCode`'unu sorgulayın ve ödemenin bu kodla, beklediğiniz tutarla alındığını kontrol edin.
+
+```js
+// redirect_3d adımında sayfa, bankaya gitmeden önce commit değerlerini buraya kaydeder
+app.post('/orders/:id/commit-params', async (req, res) => {
+  const { sessionId, masterpassPaymentId } = req.body;
+  await orders.update(req.params.id, { sessionId, masterpassPaymentId });
+  res.json({ ok: true });
+});
+
+// ready_to_commit adımında sayfa buraya gelir
+app.post('/orders/:id/confirm', async (req, res) => {
+  const { sessionId, masterpassPaymentId } = req.body;
+  await orders.update(req.params.id, { sessionId, masterpassPaymentId });
+  res.json(await confirm(await orders.get(req.params.id)));
+});
+
+// Hem onay uç noktası hem 3D dönüş adresi bu fonksiyonu çağırır
+async function confirm(order) {
+  const r = await paywall.post('/api/paywall/masterpass/payment/commit',
+    { SessionId: order.sessionId, MasterpassPaymentId: order.masterpassPaymentId }, PRIVATE_KEYS);
+  if (!r.Result) return orders.markFailed(order.id, r.Message); // para çekilmedi
+
+  // Değerler tarayıcıdan geldi: ödemenin bu siparişe ait olduğunu doğrulayın
+  const payment = await queryPayment(order.code);              // private/query/v2, MerchantUniqueCode ile
+  if (!payment || payment.amount !== order.total) return orders.markForReview(order.id);
+  return orders.markPaid(order.id);
+}
+```
+
+| Durum | `Result` | Para | Ne yaparsınız |
+|---|---|---|---|
+| Satış başarılı | `true` | Çekildi | Ödemeyi siparişe karşı doğrular, siparişi onaylarsınız |
+| Ön provizyon başarılı | `true` | Bloke edildi | Doğrular, onaylarsınız; sonra provizyonu kapatır ya da iptal edersiniz |
+| Doğrulanmış deneme yok ya da Masterpass reddetti (banka reddi, başarısız 3D) | `false` | Hareket yok | Onaylamazsınız. Ödeyici yeni intent ile yeniden deneyebilir |
+| Cevap gelmedi (zaman aşımı) | — | Bilinmiyor | Tekrar commit etmeden önce `private/query/v2` ile durumu sorgularsınız |
+
+- **Tek doğru kaynak:** Siparişi yalnızca commit `Result: true` döndükten ve ödeme siparişe karşı doğrulandıktan sonra onaylayın. Tarayıcıdan gelen "başarılı" bilgisine göre onaylamayın.
+- **Gecikme:** Sayfa "onayla" der demez commit edin; bekletmeyin.
+- **Aynı ödeme iki kez commit edilemez.** Zaman aşımında ya da şüphede önce durumu sorgulayın.
+
+## 3D'li ödeme
+
+Sayfa `redirect_3d` adımında önce `step.commit`'i sunucusuna kaydeder, sonra `step.redirect()` çağırır ve ödeyici bankasının sayfasına gider. Sayfa yeniden yüklendiği için SDK'nın durumu kaybolur; akışı sunucunuz, kaydettiği commit değerleriyle sürdürür. Paywall 3D sonucunu alınca para çekmez; ödeyiciyi `pay`'e verdiğiniz `successUrl` ya da `failUrl` adresine yönlendirir.
+
+```js
+// 3D dönüş adresi
+app.all('/orders/:id/return', async (req, res) => {
+  const order = await orders.get(req.params.id); // ya da dönüşteki MerchantUniqueCode ile bulun
+  const result = await confirm(order);           // Adım 5'teki aynı fonksiyon; kaydedilen commit değerleriyle
+  res.render('order-result', { result });
 });
 ```
 
-**Response (OTP Gerekli):**
+- 3D'li ve 3D'siz ödeme sunucuda aynı `confirm` ile sonuçlanır.
+- Başarılı ve başarısız dönüş adresi aynı olabilir. Hangisine dönülürse dönülsün commit çağrılır; sonucu commit söyler. Dönüş adresindeki parametrelere bakarak siparişi onaylamayın.
+- 3D başarısızsa commit `Result: false` döner.
+- Ödeyici dönmezse commit çağrılmaz, para çekilmez.
+- Kaydetmeden yeni kartla ödemede Masterpass 3D ister. Yeni kart kabul ediyorsanız intent'te her zaman dönüş adresi gönderin ve 3D dönüşünü karşılayın.
 
-```typescript
-{
-  success: true,
-  status: 'ACTION_REQUIRED',
-  source: 'MASTERPASS',
-  actionType: 'BANK_OTP',
-  message: 'Bank OTP verification is required...',
-  data: {
-    sessionId: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
-    token: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
-    retrievalReferenceNumber: '111111111111'
+## Hesap ve kart işlemleri
+
+Bu işlemler de `pay` gibi bir adım döner ve `completed` ile biter. Aynı döngüyle yönetilir:
+
+```js
+async function runAccountStep(first) {
+  let step = await first;
+  while (step.status === 'otp_required') {
+    const input = await askCode(step);
+    step = input.resend ? await step.resend() : await step.submit(input.code);
   }
+  return step;
 }
 ```
 
-##### `PaywallJsSdk.providers.masterpass.getCardList(params)`
+### Hesabı bağlama (`link`)
 
-Kayıtlı kartları listeler.
+`NOT_LINKED` durumdaki ödeyicinin Masterpass hesabını üye işyerinize bağlar. Masterpass telefona kod gönderir (`kind: 'MASTERPASS'`).
 
-**⚠️ ÖNEMLİ NOT:** Bu fonksiyon arka planda Masterpass SDK'nın `accountService.accountAccess` metodunu çağırır. Hem kullanıcının merchant'a bağlı olup olmadığını kontrol eder, hem de kayıtlı kartları listeler.
+```js
+const step = await runAccountStep(sdk.masterpass.link());
+if (step.status === 'completed') {
+  const account = await sdk.masterpass.getAccount(); // artık LINKED; kartlar geldi
+}
+```
 
-**Parametreler:**
+### Kart ekleme (`addCard`)
 
-| Parametre | Tip | Zorunlu | Açıklama |
-|-----------|-----|---------|----------|
-| `accountKey` | string | ✅ | Kullanıcı account key (genellikle telefon numarası) |
-| `accountKeyType` | string | ✅ | Account key tipi: `'Msisdn'` |
-| `userId` | string | ✅ | Kullanıcı ID |
+```js
+const step = await runAccountStep(sdk.masterpass.addCard({ card, alias: 'Maaş kartım' }));
+if (step.status === 'completed') {
+  console.log(step.result); // { alias: 'Maaş kartım', maskedNumber: '555555******4444' }
+}
+```
 
-**Örnek:**
+Masterpass kart eklemede banka kodu ister (`kind: 'BANK'`).
 
-```typescript
-const result = await PaywallJsSdk.providers.masterpass.getCardList({
-  accountKey: '905437892802',
-  accountKeyType: 'Msisdn',
-  userId: 'USER_123'
+### Kart silme (`removeCard`)
+
+```js
+const step = await sdk.masterpass.removeCard({ alias: 'Maaş kartım' });
+if (step.status === 'completed') {
+  // kart listesini yenileyin
+}
+```
+
+Kart silme doğrulama istemez.
+
+## Yeni kartı kaydederek ödeme
+
+Yeni kartla ödeyen ödeyici kartını Masterpass'e kaydedebilir. Bunu `pay` çağrısındaki `source.save` ile istersiniz; ayrı bir fonksiyon yoktur. SDK ödemeyi Masterpass'in "kaydet ve öde" (registerAndPurchase) akışıyla başlatır; kart yalnızca ödeme başarıyla tamamlanınca kaydedilir.
+
+- **Doğrulama:** Ödeyici bankasının kodunu sayfada girer (`otp_required`). Force3D açık oturumda 3D istenir.
+- **Ödeme başarısız olursa** kart kaydedilmez.
+- **Kart hesapta zaten kayıtlıysa** ödeme alınır, kart yeniden eklenmez.
+- **Hesap azami kart sayısındaysa** `pay` ilk adımda `failed` (`MAX_NUMBER_OF_CARDS_REACHED`) döner; para çekilmez.
+- SDK'nın son adımı yine `ready_to_commit`'tir; kayıt için ayrı bir çağrı yoktur.
+
+```js
+const step = await sdk.masterpass.pay({
+  intentId, successUrl, failUrl, products,   // Adım 4'teki gibi sunucunuzdan
+  source: { type: 'new', card, save: { alias: 'Yeni kartım' } },
 });
 ```
 
-**Response (Başarılı - Kullanıcı Merchant'a Bağlı):**
+## Ön provizyonlu ödeme
 
-```typescript
-{
-  success: true,
-  status: 'SUCCESS',
-  source: 'MASTERPASS',
-  message: 'Cards fetched successfully',
-  data: {
-    cards: [
-      {
-        cardId: 1111111111111,
-        cardAlias: 'MyCard',
-        cardState: 'Activated',
-        maskedCardNumber: '540667******0001',
-        uniqueCardNumber: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-        cardType: 'Credit',
-        productName: 'Maximum',
-        cardBin: '540667',
-        cardIssuerIcaNumber: '1111',
-        cardValidationType: 'OTP',
-        isDefaultCard: false,
-        isExpired: false,
-        isMasterpassMember: true
-      }
-    ],
-    accountInformation: {
-      isAccountLinked: true
-    }
-  }
-}
+Tutar önce bloke edilir; sonradan kesinleşen tutarı çekersiniz ya da blokeyi kaldırırsınız. Tarayıcı kodu ve commit çağrısı aynıdır. İki fark vardır:
+
+1. Intent'i `HalfPayment: true` ile açarsınız.
+2. Commit `Result: true` döndükten sonra tutar blokededir, çekilmemiştir. Sonradan kapatır ya da iptal edersiniz:
+
+```jsonc
+// Kapat: POST /api/paywall/payment/provision/v2
+{ "Date": "2026-11-06", "MerchantUniqueCode": "siparis-123", "ProvisionAmount": 800.0 }
+
+// İptal: POST /api/paywall/payment/provision/cancel/v2
+{ "Date": "2026-11-06", "MerchantUniqueCode": "siparis-123" }
 ```
 
-**Response (Kullanıcı Merchant'a Bağlı Değil):**
+- **Tutar:** `ProvisionAmount` bloke tutardan düşük ya da ona eşit olabilir; boş gönderilirse bloke tutarın tamamı çekilir. Bloke tutardan fazlası çekilemez.
+- **Tek kapatma:** Provizyon bir kez kapatılır. Düşük tutarla kapatılırsa kalan tutar sonradan çekilemez.
+- **Taksit yok:** Ön provizyonlu ödeme tek çekim alınır; `Installment > 1` ile intent açılamaz.
+- **Unutmayın:** Açık provizyon ödeyicinin kartında blokedir. İş bitince kapatın, vazgeçilirse iptal edin.
 
-```typescript
-{
-  success: false,
-  status: 'ACTION_REQUIRED',
-  source: 'MASTERPASS',
-  actionType: 'MERCHANT_LINK_REQUIRED',
-  message: 'User is not linked to merchant. Please call merchantLink() first.',
-  data: {
-    accountInformation: {
-      isAccountLinked: false
-    }
-  }
-}
-```
+## API referansı
 
-**İŞ AKIŞI:**
+### `PaywallSDK.create(options)`
 
-1. `getCardList()` çağrıldığında önce kullanıcının merchant'a bağlı olup olmadığı kontrol edilir
-2. Eğer `isAccountLinked: false` ise, `merchantLink()` çağrılmalıdır
-3. Merchant link başarılı olduktan sonra tekrar `getCardList()` çağrılabilir
+| Parametre | Tip | Açıklama |
+|---|---|---|
+| `environment` | `'prod' \| 'test' \| 'dev'` | [Ortamlar](#ortamlar) |
+| `token` | `string` | Sunucunuzun aldığı temp token |
+| `language` | `'tr' \| 'en'` | SDK mesajlarının ve Masterpass açıklamalarının dili. Varsayılan `'tr'` |
 
-##### `PaywallJsSdk.providers.masterpass.removeCard(params)`
+`Promise<sdk>` döner. Hata durumunda `PaywallSdkError` fırlatır.
 
-Kayıtlı kartı siler.
+### `sdk.masterpass`
 
-**Parametreler:**
+| Fonksiyon | Parametre | Döndürdüğü | Ara durumlar | Başarılı son durum |
+|---|---|---|---|---|
+| `getAccount()` | — | `{ state, cards }` | — | — |
+| `link()` | — | Adım | `otp_required` | `completed` |
+| `addCard({ card, alias })` | Yeni kart, karta verilecek ad | Adım | `otp_required` | `completed`; `result` eklenen kartı taşır |
+| `removeCard({ alias })` | Silinecek kart | Adım | — | `completed` |
+| `pay({ intentId, source, successUrl, failUrl, products, customer?, marketPlace? })` | Intent ID, ödeme kaynağı, sipariş bilgileri ([Adım 4](#adım-4-ödemeyi-başlatın-ve-adımları-yönetin)) | Adım | `otp_required`, `redirect_3d` | `ready_to_commit` |
 
-| Parametre | Tip | Zorunlu | Açıklama |
-|-----------|-----|---------|----------|
-| `accountKey` | string | ✅ | Kullanıcı account key |
-| `cardAlias` | string | ✅ | Silinecek kartın alias'ı |
+- Her adım fonksiyonu `failed` dönebilir ve hiçbir zaman hata fırlatmaz.
+- `create` ve `getAccount` veri döner. Hata durumunda `code`, `message`, `origin` ve `retryable` alanlarını taşıyan bir `PaywallSdkError` fırlatırlar.
+- Hiçbir fonksiyon tutar, taksit, sipariş kodu, telefon numarası, kullanıcı kimliği ya da oturum numarası almaz. Dönüş adreslerini ve ürünleri yalnızca `pay` alır.
+- SDK'da commit fonksiyonu yoktur; commit sunucunuzdan yapılır.
 
-**Örnek:**
+```js
+const { PaywallSdkError } = window.PaywallSDK;
 
-```typescript
-const result = await PaywallJsSdk.providers.masterpass.removeCard({
-  accountKey: '905437892802',
-  cardAlias: 'MyCard'
-});
-```
-
-#### Merchant Link İşlemleri
-
-##### `PaywallJsSdk.providers.masterpass.merchantLink(params)`
-
-Kullanıcıyı merchant'a bağlar. Bu işlem genellikle `getCardList()` çağrısından önce yapılması gerekir.
-
-**KULLANIM SENARYOSU:**
-
-1. Kullanıcı ilk kez ödeme yapmak istediğinde `getCardList()` çağrılır
-2. Eğer kullanıcı merchant'a bağlı değilse (`isAccountLinked: false`), `ACTION_REQUIRED` response'u alınır
-3. Bu durumda `merchantLink()` çağrılmalıdır
-4. Merchant link OTP ile doğrulandıktan sonra tekrar `getCardList()` çağrılabilir
-
-**Parametreler:**
-
-| Parametre | Tip | Zorunlu | Açıklama |
-|-----------|-----|---------|----------|
-| `accountKey` | string | ✅ | Kullanıcı account key |
-
-**Örnek:**
-
-```typescript
-const result = await PaywallJsSdk.providers.masterpass.merchantLink({
-  accountKey: '905437892802'
-});
-```
-
-**Response (OTP Gerekli):**
-
-```typescript
-{
-  success: true,
-  status: 'ACTION_REQUIRED',
-  source: 'MASTERPASS',
-  actionType: 'BANK_OTP',
-  message: 'Bank OTP verification is required...',
-  data: {
-    token: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx'
-  }
-}
-```
-
-##### `PaywallJsSdk.providers.masterpass.verifyOtp(params)`
-
-OTP kodunu doğrular.
-
-**Parametreler:**
-
-| Parametre | Tip | Zorunlu | Açıklama |
-|-----------|-----|---------|----------|
-| `otpCode` | string | ✅ | OTP kodu |
-
-**Örnek:**
-
-```typescript
-const result = await PaywallJsSdk.providers.masterpass.verifyOtp({
-  otpCode: '123456'
-});
-```
-
-**Response:**
-
-```typescript
-{
-  success: true,
-  status: 'SUCCESS',
-  source: 'MASTERPASS',
-  message: 'OTP verified successfully',
-  data: {
-    isVerified: true,
-    token: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
-    cardUniqueNumber: 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',
-    retrievalReferenceNumber: '222222222222'
-  }
-}
-```
-
-##### `PaywallJsSdk.providers.masterpass.resendOtp()`
-
-OTP kodunu yeniden gönderir.
-
-**Parametreler:**
-
-Bu fonksiyon parametre almaz. OTP token'ı session state'inden otomatik alınır.
-
-**Örnek:**
-
-```typescript
-const result = await PaywallJsSdk.providers.masterpass.resendOtp();
-```
-
----
-
-### 4.3. Payment İşlemleri
-
-#### Payment Init
-
-##### `PaywallJsSdk.payment.init(params)`
-
-Ödeme işlemini başlatır. Manuel kart veya kayıtlı kart ile ödeme yapılabilir.
-
-**Parametreler:**
-
-| Parametre | Tip | Zorunlu | Açıklama |
-|-----------|-----|---------|----------|
-| `sessionId` | string | ✅ | Session ID (`InitPaywallSdk` response'undan alınan) |
-| `paymentSource` | string | ✅ | Ödeme kaynağı: `'MANUAL_CARD'` veya `'REGISTERED_CARD'` |
-| `paymentDetail` | object | ✅ | Ödeme detayları |
-| `paymentDetail.amount` | number | ✅ | Ödeme tutarı |
-| `paymentDetail.currencyId` | number | ✅ | Para birimi ID. Geçerli değerler: [Para Birimi](https://developer.paywall.one/sistem-verileri/para-birimleri) |
-| `paymentDetail.merchantUniqueCode` | string | ✅ | Benzersiz sipariş kodu |
-| `paymentDetail.trackingCode` | string | ✅ | Takip kodu |
-| `paymentDetail.successUrl` | string | ✅ | Başarı URL'i |
-| `paymentDetail.failUrl` | string | ✅ | Hata URL'i |
-| `paymentDetail.clientIp` | string | ✅ | İstemci IP adresi |
-| `paymentDetail.installment` | number | ✅ | Taksit sayısı |
-| `paymentDetail.channelId` | number | ❌ | Kanal ID |
-| `paymentDetail.tagId` | number | ❌ | Tag ID |
-| `card` | object | ✅ | Paywall'a gönderilecek masked kart bilgileri |
-| `card.cardBin` | string | ✅ | Kart BIN (ilk 6 hane) |
-| `card.cardMasked` | string | ✅ | Maskelenmiş kart numarası |
-| `card.ownerName` | string | ✅ | Kart sahibi adı |
-| `card.cardAlias` | string | ❌ | Kayıtlı kart alias'ı (kayıtlı kart için) |
-| `cardData` | object | ✅ | Masterpass'e gönderilecek hassas kart bilgileri |
-| `cardData.cardNumber` | string | ❌ | Kart numarası (manuel kart için) |
-| `cardData.expiryDate` | string | ❌ | Son kullanma tarihi (MMYY formatında, manuel kart için) |
-| `cardData.cvv` | string | ❌ | CVV kodu (manuel kart için) |
-| `cardData.cardAlias` | string | ❌ | Kayıtlı kart alias'ı (kayıtlı kart için) |
-| `customer` | object | ❌ | Müşteri bilgileri |
-| `products` | array | ✅ | Ürün listesi |
-
-**Örnek (Manuel Kart):**
-
-```typescript
-const payment = await PaywallJsSdk.payment.init({
-  sessionId: result.data.body.Masterpass.SessionId,
-  paymentSource: 'MANUAL_CARD',
-  paymentDetail: {
-    amount: 100.00,
-    currencyId: 1, // TRY. Para birimi listesi: https://developer.paywall.one/sistem-verileri/para-birimleri
-    merchantUniqueCode: 'ORDER-001',
-    trackingCode: 'TRACK-001',
-    successUrl: 'https://merchant.com/success',
-    failUrl: 'https://merchant.com/fail',
-    clientIp: '192.168.1.1',
-    installment: 1
-  },
-  card: {
-    cardBin: '540667',
-    cardMasked: '540667******0001',
-    ownerName: 'John Doe'
-  },
-  cardData: {
-    cardNumber: '5528790000000008',
-    expiryDate: '2612',
-    cvv: '123'
-  },
-  products: [
-    {
-      productId: 'PROD-001',
-      productName: 'Product 1',
-      productAmount: 100.00
-    }
-  ]
-});
-```
-
-**Response:**
-
-```typescript
-{
-  success: true,
-  status: 'SUCCESS' | 'ACTION_REQUIRED' | 'FAILED',
-  source: 'PAYWALL' | 'MASTERPASS',
-  actionType?: 'BANK_OTP' | '3D',
-  message?: string,
-  data: {
-    sessionId: string,
-    status: 'SUCCESS' | 'ACTION_REQUIRED' | 'FAILED',
-    actionType?: 'BANK_OTP' | '3D',
-    token?: string, // OTP için token
-    redirectUrl?: string, // 3D Secure için URL
-    retrievalReferenceNumber?: string,
-    paymentId?: number,
-    masterpassPaymentId?: string,
-    activityId?: number,
-    uniqueCode?: string,
-    merchantUniqueCode?: string
-  }
-}
-```
-
-#### Register and Purchase (YENİ ÖZELLİK)
-
-##### `PaywallJsSdk.payment.registerAndPurchase(params)`
-
-Kart kaydı ve ödeme işlemini tek seferde yapar. Bu fonksiyon hem kart kaydı hem de ödeme işlemini gerçekleştirir.
-
-**ÖNEMLİ ÖZELLİKLER:**
-
-- Hem kart kaydı hem de ödeme işlemini tek seferde yapar
-- Paywall init endpoint'ine istek atar (`POST /api/paywall/masterpass/by/sdk/payment/init`)
-- Paywall'dan gelen `MasterpassRequestBody` içindeki placeholder'ları gerçek kart bilgileriyle değiştirir
-- Masterpass SDK'ya `registerAndPurchase` çağrısı yapar
-- `markAsStarted` endpoint'ine bildirim gönderir
-- **cardAlias ZORUNLU** - Kart kaydı için alias gereklidir
-- Kart bilgileri RSA ile şifrelenir ve sadece Masterpass SDK'ya gönderilir (Paywall'a gitmez)
-
-**Parametreler:**
-
-| Parametre | Tip | Zorunlu | Açıklama |
-|-----------|-----|---------|----------|
-| `sessionId` | string | ✅ | Masterpass session ID |
-| `accountKey` | string | ✅ | Kullanıcı telefon numarası veya account key |
-| `accountKeyType` | string | ✅ | Genellikle `'Msisdn'` |
-| `merchantUserId` | string | ✅ | Merchant'ın kullanıcı ID'si |
-| `paymentDetail` | object | ✅ | Ödeme detayları |
-| `paymentDetail.amount` | number | ✅ | Ödeme tutarı (kuruş cinsinden) |
-| `paymentDetail.currencyId` | number | ✅ | Para birimi ID. Geçerli değerler: [Para Birimi](https://developer.paywall.one/sistem-verileri/para-birimleri) |
-| `paymentDetail.merchantUniqueCode` | string | ✅ | Benzersiz sipariş kodu |
-| `paymentDetail.trackingCode` | string | ✅ | Takip kodu |
-| `paymentDetail.successUrl` | string | ✅ | Başarı URL'i |
-| `paymentDetail.failUrl` | string | ✅ | Hata URL'i |
-| `paymentDetail.clientIp` | string | ✅ | İstemci IP adresi |
-| `paymentDetail.installment` | number | ✅ | Taksit sayısı |
-| `paymentDetail.channelId` | number | ❌ | Kanal ID |
-| `paymentDetail.tagId` | number | ❌ | Tag ID |
-| `cardData` | object | ✅ | Kart bilgileri |
-| `cardData.cardNumber` | string | ✅ | Gerçek PAN (ZORUNLU) |
-| `cardData.cardHolderName` | string | ✅ | Kart sahibi adı (ZORUNLU) |
-| `cardData.expiryDate` | string | ✅ | MMYY formatında (ZORUNLU) |
-| `cardData.cvv` | string | ✅ | CVV (ZORUNLU) |
-| `cardData.cardAlias` | string | ✅ | Kart alias'ı (ZORUNLU - registerAndPurchase için) |
-| `products` | array | ✅ | Ürün listesi |
-| `products[].productId` | string | ✅ | Ürün ID |
-| `products[].productName` | string | ✅ | Ürün adı |
-| `products[].productCategory` | string | ❌ | Ürün kategorisi |
-| `products[].productDescription` | string | ❌ | Ürün açıklaması |
-| `products[].productAmount` | number | ✅ | Ürün tutarı |
-| `customer` | object | ❌ | Müşteri bilgileri |
-| `customer.fullName` | string | ❌ | Müşteri tam adı |
-| `customer.phone` | string | ❌ | Müşteri telefonu |
-| `customer.customerId` | string | ❌ | Müşteri ID |
-| `customer.email` | string | ❌ | Müşteri e-posta |
-| `customer.identityNumber` | string | ❌ | Müşteri TC kimlik no |
-| `force3D` | boolean | ❌ | 3D Secure zorunlu mu? (default: `false`) |
-| `secure3DModel` | string | ❌ | `'3D'` veya `'NON_SECURE'` |
-| `isMsisdnValidatedByMerchant` | boolean | ❌ | Telefon merchant tarafından doğrulandı mı? (default: `true`) |
-
-**Response:**
-
-```typescript
-{
-  success: boolean,
-  status: 'SUCCESS' | 'ACTION_REQUIRED' | 'FAILED',
-  actionType?: 'BANK_OTP' | '3D',
-  token?: string, // OTP için token
-  redirectUrl?: string, // 3D Secure için URL
-  retrievalReferenceNumber?: string, // İşlem referans numarası
-  message?: string,
-  data: {
-    sessionId: string,
-    status: 'SUCCESS' | 'ACTION_REQUIRED' | 'FAILED',
-    actionType?: 'BANK_OTP' | '3D',
-    token?: string,
-    redirectUrl?: string,
-    retrievalReferenceNumber?: string,
-    paymentId?: number,
-    masterpassPaymentId?: string,
-    activityId?: number,
-    uniqueCode?: string,
-    merchantUniqueCode?: string
-  },
-  providerMeta?: {
-    httpStatus?: number,
-    responseCode?: string,
-    raw?: any
-  }
-}
-```
-
-**Response Code Handling:**
-
-- `responseCode 0000` → `SUCCESS` (Ödeme başarılı)
-- `responseCode 5001` → `ACTION_REQUIRED`, `actionType: 'BANK_OTP'` (OTP doğrulama gerekiyor)
-- `responseCode 5010` → `ACTION_REQUIRED`, `actionType: '3D'` (3D Secure doğrulama gerekiyor)
-- Diğer kodlar → `FAILED`
-
-**Kullanım Örneği:**
-
-```typescript
-// 1. SDK + Session hazırla
-const initResult = await PaywallJsSdk.InitPaywallSdk({
-  environment: 'test',
-  token: 'TOKEN_FROM_BACKEND',
-  includeMasterpassSession: true
-});
-
-// 2. Provider init
-await PaywallJsSdk.providers.masterpass.init();
-
-// 3. Register and Purchase
-const result = await PaywallJsSdk.payment.registerAndPurchase({
-  sessionId: initResult.data.body.Masterpass.SessionId,
-  accountKey: '905437892802',
-  accountKeyType: 'Msisdn',
-  merchantUserId: 'USER_123',
-  paymentDetail: {
-    amount: 10000, // 100.00 TRY (kuruş cinsinden)
-    currencyId: 1, // TRY. Para birimi listesi: https://developer.paywall.one/sistem-verileri/para-birimleri
-    merchantUniqueCode: 'ORDER-001',
-    trackingCode: 'TRACK-001',
-    successUrl: 'https://merchant.com/success',
-    failUrl: 'https://merchant.com/fail',
-    clientIp: '192.168.1.1',
-    installment: 1
-  },
-  cardData: {
-    cardNumber: '5528790000000008',
-    cardHolderName: 'John Doe',
-    expiryDate: '2612', // MMYY formatında
-    cvv: '123',
-    cardAlias: 'My Card' // ZORUNLU
-  },
-  products: [
-    {
-      productId: 'PROD-001',
-      productName: 'Product 1',
-      productAmount: 10000
-    }
-  ],
-  customer: {
-    fullName: 'John Doe',
-    email: 'john@example.com',
-    phone: '905437892802'
-  }
-});
-
-// 4. Response handling
-if (result.success) {
-  if (result.data.status === 'SUCCESS') {
-    console.log('Ödeme başarılı!');
-  } else if (result.data.status === 'ACTION_REQUIRED') {
-    if (result.data.actionType === 'BANK_OTP') {
-      // OTP doğrulama ekranı göster
-      console.log('OTP token:', result.data.token);
-    } else if (result.data.actionType === '3D') {
-      // 3D Secure redirect
-      window.location.href = result.data.redirectUrl;
-    }
-  }
-} else {
-  console.error('Ödeme başarısız:', result.message);
-}
-```
-
----
-
-## 5. Response Formatları
-
-### 5.1. SdkResponse
-
-Tüm SDK fonksiyonları `SdkResponse<T>` formatında response döner:
-
-```typescript
-interface SdkResponse<T> {
-  success: boolean;
-  status: 'SUCCESS' | 'ACTION_REQUIRED' | 'FAILED';
-  source: 'SDK' | 'PAYWALL' | 'MASTERPASS';
-  message?: string;
-  errorCode?: string;
-  actionType?: 'BANK_OTP' | '3D' | 'MASTERPASS_OTP' | 'MERCHANT_LINK_REQUIRED';
-  data?: T;
-  providerMeta?: {
-    httpStatus?: number;
-    responseCode?: string;
-    raw?: any;
-  };
-}
-```
-
-### 5.2. OTP Response
-
-OTP gerektiren işlemlerde:
-
-```typescript
-{
-  success: false,
-  status: 'ACTION_REQUIRED',
-  actionType: 'BANK_OTP',
-  data: {
-    token: string; // OTP doğrulama için token
-    isVerified: false; // OTP henüz doğrulanmadı
-  }
-}
-```
-
-OTP doğrulandıktan sonra:
-
-```typescript
-{
-  success: true,
-  status: 'SUCCESS',
-  data: {
-    isVerified: true; // OTP doğrulandı
-    cardUniqueNumber?: string;
-    retrievalReferenceNumber?: string;
-  }
-}
-```
-
-### 5.3. 3D Secure Response
-
-```typescript
-{
-  success: false,
-  status: 'ACTION_REQUIRED',
-  actionType: '3D',
-  data: {
-    redirectUrl: string; // 3D Secure form URL'i
-    successUrl?: string;
-    failUrl?: string;
-  }
-}
-```
-
----
-
-## 6. Güvenlik ve PCI-DSS Uyumluluğu
-
-### 6.1. Kart Bilgileri
-
-- **Kart bilgileri (PAN, CVV) ASLA Paywall backend'e gönderilmez**
-- Kart bilgileri RSA ile şifrelenir ve sadece Masterpass SDK'ya iletilir
-- SDK state'inde, loglarda veya storage'da kart bilgileri tutulmaz
-- Kart bilgileri sadece local function scope içinde yaşar
-
-### 6.2. Token Yönetimi
-
-- SDK token üretmez, refresh etmez
-- Token merchant backend'den alınmalıdır
-- Merchant secret key SDK'ya verilmez
-
-### 6.3. Güvenli İletişim
-
-- Tüm API çağrıları HTTPS üzerinden yapılır
-- Kart bilgileri RSA-2048 ile şifrelenir
-
----
-
-## 7. Hata Yönetimi
-
-### 7.1. Hata Kodları
-
-| Hata Kodu | Açıklama |
-|-----------|----------|
-| `MISSING_CARD_DATA` | Kart bilgileri eksik |
-| `MISSING_CARD_ALIAS` | cardAlias eksik (registerAndPurchase için) |
-| `INVALID_CARD_NUMBER_FORMAT` | Kart numarası formatı geçersiz |
-| `INVALID_EXPIRY_DATE_FORMAT` | Son kullanma tarihi formatı geçersiz |
-| `INVALID_CVV_FORMAT` | CVV formatı geçersiz |
-| `ACCOUNT_NOT_FOUND` | Hesap bulunamadı |
-| `MASTERPASS_ERROR` | Masterpass hatası |
-| `SESSION_EXPIRED` | Session süresi dolmuş |
-| `MISSING_TOKEN` | Token eksik |
-| `MISSING_SESSION_ID` | Session ID eksik |
-| `MERCHANT_LINK_REQUIRED` | Kullanıcı merchant'a bağlı değil |
-| `4004` | Kart zaten kayıtlı (Masterpass) |
-| `4005` | User ID zaten kullanımda (Masterpass) |
-| `5001` | OTP doğrulama gerekli (Masterpass) |
-| `5010` | 3D Secure doğrulama gerekli (Masterpass) |
-
-### 7.2. Hata Handling
-
-```typescript
 try {
-  const result = await PaywallJsSdk.payment.registerAndPurchase(params);
-  
-  if (!result.success) {
-    console.error('Hata:', result.message);
-    console.error('Hata kodu:', result.errorCode);
-    
-    // Hata koduna göre işlem yap
-    if (result.errorCode === 'MISSING_CARD_ALIAS') {
-      // cardAlias eksik, kullanıcıdan al
-    } else if (result.errorCode === 'SESSION_EXPIRED') {
-      // Session süresi dolmuş, yeni session oluştur
-    }
-  }
+  const account = await sdk.masterpass.getAccount();
 } catch (error) {
-  console.error('Beklenmeyen hata:', error);
-}
-```
-
----
-
-## 8. Best Practices
-
-### 8.1. Session Yönetimi
-
-- Her ödeme işlemi için yeni session oluştur
-- Session'ı güvenli bir şekilde sakla
-- Session timeout'larını handle et
-
-```typescript
-// Session kontrolü
-if (!isSessionValid()) {
-  // InitPaywallSdk ile yeni session oluştur
-  const newSession = await PaywallJsSdk.InitPaywallSdk({
-    environment: 'test',
-    token: await getTokenFromBackend(),
-    includeMasterpassSession: true
-  });
-  await PaywallJsSdk.providers.masterpass.init();
-}
-```
-
-### 8.2. Error Handling
-
-- Tüm SDK çağrılarını try-catch ile sarmala
-- Response success kontrolü yap
-- Kullanıcıya anlamlı hata mesajları göster
-
-```typescript
-async function makePayment() {
-  try {
-    const result = await PaywallJsSdk.payment.init(params);
-    
-    if (!result.success) {
-      // Hata durumunu handle et
-      showErrorToUser(result.message);
-      return;
-    }
-    
-    // Başarılı durumu handle et
-    handlePaymentSuccess(result.data);
-  } catch (error) {
-    // Beklenmeyen hataları handle et
-    console.error('Payment error:', error);
-    showErrorToUser('Ödeme işlemi sırasında bir hata oluştu.');
+  if (error instanceof PaywallSdkError && error.code === 'SESSION_EXPIRED') {
+    // yeni temp token ile PaywallSDK.create
   }
 }
 ```
 
-### 8.3. 3D Secure Handling
+### TypeScript
 
-- SDK otomatik redirect yapmaz
-- Merchant UI redirectUrl'i kendisi açmalıdır
-- 3D callback'leri handle et
+UMD dosyası tip tanımı içermez. TypeScript kullanıyorsanız npm paketini (`@paywallone/js-sdk`) kurun; bütün tipler pakete dahildir ve `step.status` ile daralttığınızda adımın alanlarını doğru tanır.
 
-```typescript
-if (result.data.actionType === '3D') {
-  // 3D Secure redirect
-  window.location.href = result.data.redirectUrl;
-  
-  // Veya yeni pencerede aç
-  // window.open(result.data.redirectUrl, '_blank');
-}
-```
+## Hatalar
 
-### 8.4. OTP Handling
+`code` değeri sabit bir listeden gelir; sayfanız Masterpass'in ya da Paywall'ın iç kodlarını bilmek zorunda kalmaz. `origin` hatayı kimin ürettiğini söyler.
 
-- SDK OTP doğrulaması yapmaz
-- Merchant backend OTP doğrulamasını yapar
-- Token'ı merchant backend'e gönder
+### SDK kodları
 
-```typescript
-if (result.data.actionType === 'BANK_OTP') {
-  // OTP token'ı backend'e gönder
-  const otpToken = result.data.token;
-  
-  // Kullanıcıdan OTP al
-  const otpCode = await getUserInput('OTP kodunu girin:');
-  
-  // Backend'e OTP doğrulama isteği gönder
-  const verifyResult = await verifyOtpOnBackend(otpToken, otpCode);
-  
-  if (verifyResult.success) {
-    // Ödeme tamamlandı
-  }
-}
-```
+SDK'nın kendi ürettiği kodlar:
 
-### 8.5. Merchant Link Kontrolü
+| `code` | Ne zaman |
+|---|---|
+| `INVALID_OPTIONS` | `create` parametreleri geçersiz |
+| `INVALID_PARAMETER` | Fonksiyon parametresi eksik ya da geçersiz (örneğin boş `intentId`, geçersiz dönüş adresi, boş ürün listesi) |
+| `INVALID_CARD_NUMBER`, `INVALID_EXPIRY_DATE`, `INVALID_CVV`, `INVALID_CARD_HOLDER_NAME` | Kart bilgisi geçersiz; Masterpass'e gidilmez |
+| `INVALID_CARD_ALIAS` | Kart adı boş ya da kart numarası içeriyor |
+| `CARD_NOT_FOUND` | Kayıtlı kartla ödemede hesapta o adla kart yok |
+| `NETWORK_ERROR`, `TIMEOUT` | Paywall ya da Masterpass'e ulaşılamadı ya da cevap gelmedi |
+| `INVALID_RESPONSE` | Sunucudan beklenmeyen cevap geldi |
+| `SESSION_EXPIRED` | Temp token ya da Masterpass oturumu süresi doldu (`retryable: false`) |
+| `MASTERPASS_SESSION_MISSING` | Temp token Masterpass oturumu taşımıyor |
+| `BROWSER_REQUIRED` | Masterpass işlemi tarayıcı dışında çağrıldı |
+| `MARK_FAILED` | Doğrulama bitti ama bildirim Paywall'a ulaştırılamadı. Yeni intent ile tekrar deneyin |
+| `INVALID_3D_URL` | Masterpass'in döndüğü 3D adresi güvenli (https) değil |
+| `UNSUPPORTED_VERIFICATION` | Hesap işleminde (kart ekleme, hesap bağlama) Masterpass 3D istedi |
+| `CODE_LOCKED` | Kod kapandı ve yeniden gönderme hakkı kalmadı |
 
-- Yeni kullanıcılar için önce `getCardList()` çağırın
-- Eğer `MERCHANT_LINK_REQUIRED` hatası alırsanız, `merchantLink()` ile kullanıcıyı bağlayın
-- OTP doğrulamasından sonra tekrar `getCardList()` çağırın
+### Paywall kodları (`origin: 'PAYWALL'`)
 
-```typescript
-async function ensureMerchantLink() {
-  // Önce kart listesini al
-  const cards = await PaywallJsSdk.providers.masterpass.getCardList({
-    accountKey: '905437892802',
-    accountKeyType: 'Msisdn',
-    userId: 'USER_123'
-  });
-  
-  // Eğer merchant link gerekiyorsa
-  if (cards.actionType === 'MERCHANT_LINK_REQUIRED') {
-    // Merchant link yap
-    const link = await PaywallJsSdk.providers.masterpass.merchantLink({
-      accountKey: '905437892802'
-    });
-    
-    // OTP doğrulaması
-    if (link.actionType === 'BANK_OTP') {
-      const otpCode = await getUserInput('OTP kodunu girin:');
-      await PaywallJsSdk.providers.masterpass.verifyOtp({ otpCode });
-      
-      // Tekrar kart listesini al
-      return await PaywallJsSdk.providers.masterpass.getCardList({
-        accountKey: '905437892802',
-        accountKeyType: 'Msisdn',
-        userId: 'USER_123'
-      });
-    }
-  }
-  
-  return cards;
-}
-```
+| `code` | Anlamı | Sayfa ne yapar |
+|---|---|---|
+| `INTENT_NOT_FOUND` (100) | Intent bulunamadı | Yeni intent ile yeniden dener |
+| `INTENT_EXPIRED` (101) | Intent'in 15 dakikası doldu | Yeni intent ile yeniden dener |
+| `INTENT_CLOSED` (102) | Aynı sipariş koduyla yeni intent açıldığı için bu intent iptal edildi | Güncel intent'i kullanır |
+| `INTENT_PAID` (103; init'te 4) | Sipariş ödenmiş ya da aynı gün o kodla ödeme yapılmış | Siparişin durumunu sunucusundan okur |
+| `INTENT_ALREADY_USED` (105) | Bu intent ile ödeme zaten başlatılmış (örneğin başka bir sekmede) | Yeni intent ile yeniden dener |
+| `INTENT_USER_MISMATCH` (108) | Intent başka bir telefonla açılmış | Intent'i temp token'daki telefonla açar |
+| `PAYMENT_IN_PROGRESS` (98, 99) | Bu sipariş için devam eden bir ödeme var | Siparişin durumunu sunucusundan okur |
+| `INTEGRATION_ERROR` (66) | Masterpass ödeme geçidi tanımlı değil | Geçit tanımını tamamlar |
+| `SESSION_EXPIRED` | Temp token'ın süresi doldu | Yeni temp token ile SDK'yı yeniden başlatır |
+| `PAYWALL_ERROR` | Paywall'ın diğer bütün hataları | Mesajı gösterir; `retryable` ise yeniden dener |
 
----
+`message` her zaman SDK'nın Türkçe ya da İngilizce mesajıdır; Paywall'ın kendi mesajı ödeyiciye gösterilmez. Paywall'ın asıl kodu ve mesajı `cause` alanında, hata ayıklama için durur.
 
-## 9. Örnekler
+### Masterpass kodları (`origin: 'MASTERPASS'`)
 
-### 9.1. Tam Ödeme Akışı (Kayıtlı Kart)
+Masterpass'in hata kodları aşağıdaki kodlara indirgenir. Her kodun Türkçe ve İngilizce mesajı SDK'dadır. Masterpass'in asıl kodu ve açıklaması `cause` alanında, hata ayıklama için durur.
 
-```typescript
-async function completePaymentFlow() {
-  try {
-    // 1. SDK + Session + Provider Hazırla
-    const initResult = await PaywallJsSdk.InitPaywallSdk({
-      environment: 'test',
-      token: await getTokenFromBackend(),
-      includeMasterpassSession: true
-    });
-    
-    if (!initResult.success) {
-      throw new Error('SDK initialization failed');
-    }
-    
-    // 2. Provider Init
-    await PaywallJsSdk.providers.masterpass.init();
-    
-    const sessionId = initResult.data.body.Masterpass.SessionId;
-    
-    // 3. Önce kartları listele
-    const cards = await PaywallJsSdk.providers.masterpass.getCardList({
-      accountKey: '905437892802',
-      accountKeyType: 'Msisdn',
-      userId: 'USER_123'
-    });
-    
-    // Eğer merchant link gerekiyorsa
-    if (cards.actionType === 'MERCHANT_LINK_REQUIRED') {
-      // Merchant link akışını tamamla
-      await handleMerchantLink();
-      // Tekrar kartları listele
-      const cardsAfterLink = await PaywallJsSdk.providers.masterpass.getCardList({
-        accountKey: '905437892802',
-        accountKeyType: 'Msisdn',
-        userId: 'USER_123'
-      });
-    }
-    
-    // 4. Payment
-    const payment = await PaywallJsSdk.payment.init({
-      sessionId: sessionId,
-      paymentSource: 'REGISTERED_CARD',
-      paymentDetail: {
-        amount: 100.00,
-        currencyId: 1, // TRY. Para birimi listesi: https://developer.paywall.one/sistem-verileri/para-birimleri
-        merchantUniqueCode: 'ORDER-001',
-        trackingCode: 'TRACK-001',
-        successUrl: 'https://merchant.com/success',
-        failUrl: 'https://merchant.com/fail',
-        clientIp: '192.168.1.1',
-        installment: 1
-      },
-      card: {
-        cardAlias: 'MyCard',
-        cardBin: '540667',
-        cardMasked: '540667******0001',
-        ownerName: 'John Doe'
-      },
-      cardData: {
-        cardAlias: 'MyCard'
-      },
-      products: [
-        {
-          productId: 'PROD-001',
-          productName: 'Product 1',
-          productAmount: 100.00
-        }
-      ]
-    });
-    
-    // 5. Response Handling
-    if (payment.success && payment.data.status === 'SUCCESS') {
-      console.log('Ödeme başarılı!');
-      return { success: true, data: payment.data };
-    } else if (payment.data.status === 'ACTION_REQUIRED') {
-      if (payment.data.actionType === '3D') {
-        window.location.href = payment.data.redirectUrl;
-        return { success: true, requires3D: true };
-      } else if (payment.data.actionType === 'BANK_OTP') {
-        return { success: true, requiresOTP: true, token: payment.data.token };
-      }
-    } else {
-      throw new Error(payment.message || 'Payment failed');
-    }
-  } catch (error) {
-    console.error('Payment flow error:', error);
-    return { success: false, error: error.message };
-  }
-}
-```
+| `code` | Anlamı | Sayfa ne yapar |
+|---|---|---|
+| `SESSION_EXPIRED` | Masterpass oturumunun süresi doldu ya da oturum token'ının istek hakkı bitti | Yeni temp token ile SDK'yı yeniden başlatır |
+| `AUTHENTICATION_FAILED` | Ödeme denemesinin Masterpass token'ı kullanıldı (token başına en çok üç istek) | Yeni intent ile `pay`'i tekrarlar; yeni deneme yeni token alır |
+| `PAYMENT_MISMATCH` | İstekteki tutar, taksit, işlem türü, sipariş numarası ya da para birimi intent'tekiyle tutmuyor | Ödemeyi baştan başlatır |
+| `INTEGRATION_ERROR` | Üye işyeri ya da Paywall tanımında sorun var; ödeyicinin çözebileceği bir şey değil | Genel bir mesaj gösterir, Paywall'a bildirir |
+| `ACCOUNT_NOT_FOUND` | Masterpass hesabı yok | Hesap açma akışını sunar |
+| `ACCOUNT_NOT_LINKED` | Hesap üye işyerine bağlı değil | `link()` çağırır |
+| `ACCOUNT_UNAVAILABLE` | Hesap bloke, silinmiş ya da güvenlik nedeniyle kapalı | Masterpass dışı bir ödeme yöntemi önerir |
+| `ACCOUNT_IN_USE` | Kullanıcı kimliği başka bir hesaba bağlı | Mesaj gösterir |
+| `PHONE_NUMBER_CHANGED` | Hesaptaki telefon numarası güncel değil | Mesaj gösterir |
+| `CARD_NOT_FOUND` | Kart bulunamadı | Kart listesini `getAccount()` ile yeniler |
+| `CARD_ALREADY_EXISTS` | Kart hesapta zaten kayıtlı | Mesaj gösterir |
+| `CARD_ALIAS_IN_USE` | Kart adı başka bir kartta kullanılıyor | Başka bir kart adı ister |
+| `INVALID_CARD_ALIAS` | Kart adı kart numarası içeriyor | Başka bir kart adı ister |
+| `MAX_NUMBER_OF_CARDS_REACHED` | Hesap en fazla kart sayısında | Bir kartı sildirir ya da kaydetmeden ödemeyi önerir |
+| `INVALID_CARD_NUMBER`, `INVALID_CVV` | Kart numarası ya da CVV geçersiz | Kart bilgisini yeniden girdirir |
+| `CARD_NOT_SUPPORTED` | Kart, kart türü ya da banka bu işlemi desteklemiyor | Başka bir kart ister |
+| `VERIFICATION_FAILED` | Doğrulama (kod, 3D, RTA) başarısız | Ödemeyi yeniden dener |
+| `CODE_LOCKED` | Kod kapandı ve yeniden gönderme hakkı kalmadı | Ödemeyi baştan başlatır |
+| `TOO_MANY_CODE_REQUESTS` | Kısa sürede çok fazla kod istendi | Ödeyiciye biraz beklemesini söyler |
+| `BANK_UNAVAILABLE` | Bankaya ya da sanal POS'a ulaşılamadı | Yeniden dener |
+| `MASTERPASS_ERROR` | Listede olmayan bir ret; banka retleri (örneğin yetersiz bakiye) dahil. `message` Masterpass'in açıklamasıdır | Mesajı gösterir |
 
-### 9.2. Merchant Link Akışı
+`retryable` yalnızca `INTENT_PAID`, `PAYMENT_IN_PROGRESS`, `INTENT_USER_MISMATCH`, `INTEGRATION_ERROR` ve `SESSION_EXPIRED` kodlarında `false`'tur. Yeniden deneme her zaman yeni bir intent ile yapılır.
 
-```typescript
-async function merchantLinkFlow() {
-  try {
-    // 1. SDK + Session Hazırla
-    const initResult = await PaywallJsSdk.InitPaywallSdk({
-      environment: 'test',
-      token: await getTokenFromBackend(),
-      includeMasterpassSession: true
-    });
-    
-    // 2. Provider Init
-    await PaywallJsSdk.providers.masterpass.init();
-    
-    // 3. Kart Listesi - Bu kontrol eder ve gerekiyorsa MERCHANT_LINK_REQUIRED döner
-    const cardsCheck = await PaywallJsSdk.providers.masterpass.getCardList({
-      accountKey: '905437892802',
-      accountKeyType: 'Msisdn',
-      userId: 'USER_123'
-    });
-    
-    if (cardsCheck.actionType === 'MERCHANT_LINK_REQUIRED') {
-      // 4. Merchant Link
-      const link = await PaywallJsSdk.providers.masterpass.merchantLink({
-        accountKey: '905437892802'
-      });
-      
-      if (link.data.status === 'ACTION_REQUIRED' && link.data.actionType === 'BANK_OTP') {
-        // 5. OTP Doğrulama
-        const otpCode = await getUserInput('OTP kodunu girin:');
-        const verify = await PaywallJsSdk.providers.masterpass.verifyOtp({
-          otpCode: otpCode
-        });
-        
-        if (verify.success) {
-          console.log('Merchant link başarılı!');
-        }
-      }
-    }
-    
-    // 6. Artık kartları listeleyebiliriz
-    const cards = await PaywallJsSdk.providers.masterpass.getCardList({
-      accountKey: '905437892802',
-      accountKeyType: 'Msisdn',
-      userId: 'USER_123'
-    });
-    
-    return cards.data.cards;
-  } catch (error) {
-    console.error('Merchant link flow error:', error);
-    throw error;
-  }
-}
-```
+## Hata ve kenar durumları
 
-### 9.3. Register and Purchase Akışı
+| Durum | Ne olur | Ne yaparsınız |
+|---|---|---|
+| Ödeyici doğrulamayı yarıda bırakıp sayfayı kapattı | Commit çağrılmaz, para çekilmez | Bir şey yapmazsınız. Ödeyici dönerse yeni intent açılır |
+| Kod yanlış girildi | Adım `lastError: 'INVALID_CODE'` ile yeniden `otp_required` döner | Kodu yeniden istersiniz |
+| Kod üç kez yanlış girildi | Adım `lastError: 'CODE_LOCKED'` ile döner; yeniden gönderme hakkı da bittiyse `failed` | `step.resend()` ile yeni kod istersiniz; `failed` ise ödemeyi baştan başlatırsınız |
+| Kod gelmedi ya da süresi doldu | Ödeyici yeni kod ister | `step.resend()` çağırır, dönen yeni adımı kullanırsınız |
+| Yeniden gönderme reddedildi | Adım `lastError: 'TOO_SOON'` ya da `'LIMIT_REACHED'` ile `otp_required` kalır | Mesaj gösterirsiniz; ödeyici elindeki kodu girer ya da baştan başlar |
+| Kısa sürede art arda kod istendi (ödeyici kod ekranını bırakıp yeniden başladı) | `pay` ya da `addCard` `failed` döner (`TOO_MANY_CODE_REQUESTS`, `retryable: true`) | Ödeyiciye biraz beklemesini söylersiniz; sonra `addCard`'ı tekrarlar, `pay`'i yeni intent ile çağırırsınız |
+| Hesap azami kart sayısındayken kartı kaydederek ödeme | `pay` `failed` döner (`MAX_NUMBER_OF_CARDS_REACHED`); para çekilmez | Kartı kaydetmeden ödemeyi önerir ya da bir kartı sildirirsiniz |
+| `pay` `failed` döndü, `retryable: true` | Deneme kapandı | Sunucudan yeni intent alıp `pay`'i yeniden çağırırsınız |
+| Intent süresi doldu | `pay` `failed` döner: `INTENT_EXPIRED` | Yeni intent alıp yeniden denersiniz |
+| Aynı intent ile ikinci kez ödeme başlatıldı (başka sekme, çift tıklama) | `pay` `failed` döner: `INTENT_ALREADY_USED` | Yeni intent alıp yeniden denersiniz |
+| Sepet ya da taksit değişti | Eski intent'teki değerler geçersiz | Yeni intent açarsınız |
+| Commit zaman aşımına uğradı | Para çekilmiş olabilir | Tekrar commit etmeden önce `private/query/v2` ile durumu sorgularsınız |
+| Commit `Result: false` döndü | Para çekilmedi | Siparişi onaylamazsınız; ödeyici yeniden deneyebilir |
+| Ödeyici art arda iki kez bastı, iki onay isteği geldi | Aynı ödeme ikinci kez commit edilemez; ikinci istek hata döner | Siparişin durumunu sorgulayıp ona göre davranırsınız |
+| Ödeyici 3D'den dönmedi | Commit çağrılmaz, para çekilmez | Sipariş ödenmemiş kalır |
+| Ödeyici tarayıcıda tutarı değiştirdi | Masterpass isteği reddeder, `pay` `failed` döner | Mesaj gösterirsiniz; para çekilmez |
+| Sayfada 15 dakikadan uzun kalındı | Ödeme çalışır. Kart ekleme gibi hesap işlemleri `SESSION_EXPIRED` ile `failed` dönebilir | Yeni temp token alıp SDK'yı yeniden başlatırsınız |
+| Masterpass ödeme geçidi tanımlı değil | Temp token isteği `Masterpass payment gateway not found` döner | Geçit tanımını tamamlarsınız |
+| Ön provizyon unutuldu | Tutar blokede kalır | Kapatır ya da iptal edersiniz |
 
-```typescript
-async function registerAndPurchaseFlow() {
-  try {
-    // 1. SDK + Session Hazırla
-    const initResult = await PaywallJsSdk.InitPaywallSdk({
-      environment: 'test',
-      token: await getTokenFromBackend(),
-      includeMasterpassSession: true
-    });
-    
-    // 2. Provider Init
-    await PaywallJsSdk.providers.masterpass.init();
-    
-    // 3. Register and Purchase
-    const result = await PaywallJsSdk.payment.registerAndPurchase({
-      sessionId: initResult.data.body.Masterpass.SessionId,
-      accountKey: '905437892802',
-      accountKeyType: 'Msisdn',
-      merchantUserId: 'USER_123',
-      paymentDetail: {
-        amount: 10000, // 100.00 TRY
-        currencyId: 1, // TRY. Para birimi listesi: https://developer.paywall.one/sistem-verileri/para-birimleri
-        merchantUniqueCode: 'ORDER-001',
-        trackingCode: 'TRACK-001',
-        successUrl: 'https://merchant.com/success',
-        failUrl: 'https://merchant.com/fail',
-        clientIp: '192.168.1.1',
-        installment: 1
-      },
-      cardData: {
-        cardNumber: '5528790000000008',
-        cardHolderName: 'John Doe',
-        expiryDate: '2612',
-        cvv: '123',
-        cardAlias: 'My Card' // ZORUNLU
-      },
-      products: [
-        {
-          productId: 'PROD-001',
-          productName: 'Product 1',
-          productAmount: 10000
-        }
-      ]
-    });
-    
-    // 4. Response Handling
-    if (result.success) {
-      if (result.data.status === 'SUCCESS') {
-        console.log('Kart kaydedildi ve ödeme başarılı!');
-        return { success: true, data: result.data };
-      } else if (result.data.status === 'ACTION_REQUIRED') {
-        if (result.data.actionType === 'BANK_OTP') {
-          // OTP doğrulama gerekiyor
-          const otpCode = await getUserInput('OTP kodunu girin:');
-          // OTP doğrulaması merchant backend'de yapılmalı
-          return { success: true, requiresOTP: true, token: result.data.token };
-        } else if (result.data.actionType === '3D') {
-          // 3D Secure gerekiyor
-          window.location.href = result.data.redirectUrl;
-          return { success: true, requires3D: true };
-        }
-      }
-    } else {
-      throw new Error(result.message || 'Register and purchase failed');
-    }
-  } catch (error) {
-    console.error('Register and purchase flow error:', error);
-    return { success: false, error: error.message };
-  }
-}
-```
+## 1.x sürümünden geçiş
 
----
+1.x entegrasyonu çalışmaya devam eder; geçiş zorunlu değildir.
 
-## 10. TypeScript Desteği
+| Konu | 1.x | 2.0 |
+|---|---|---|
+| Başlatma | `InitPaywallSdk`, sonra `providers.masterpass.init` | `PaywallSDK.create` |
+| Hesap ve kartlar | `getCardList` ve ayrı çağrılar | `getAccount()` |
+| Ödeme başlatma | Altı ayrı fonksiyon; tutar tarayıcıdan | `pay({ intentId, source, successUrl, failUrl, products })`; tutar intent'te |
+| Doğrulama | Masterpass kodlarına göre ayrı dallar, `verifyOtp` | `step.status`, `step.submit()` |
+| Kodu yeniden gönderme | `providers.masterpass.resendOtp()` | `step.resend()` |
+| Hesap bağlama, kart silme | `linkMerchant`, `deleteCard` | `link()`, `removeCard()` |
+| Commit | `masterpass/payment/commit` (`SessionId`, `MasterpassPaymentId`) ya da AutoCommit | Aynı servis ve gövde; değerler `ready_to_commit` adımının `commit` alanından gelir. AutoCommit yok |
+| Ön provizyon | Yok | Intent'te `HalfPayment` |
+| Yeni kartı kaydetme | `registerAndPurchase` fonksiyonu | `pay` içinde `source.save` |
+| Hata modeli | `SdkResponse` (`status`, `errorCode`) | Adım (`status: 'failed'`, `code`, `retryable`) ya da `PaywallSdkError` |
 
-SDK TypeScript ile kullanılabilir. Type definitions dosyası şu şekilde tanımlanabilir:
+Sunucunuzda yeni iş: intent uç noktası, 3D öncesi commit değerlerini kaydeden uç nokta ve commit'ten sonra ödemenin siparişe karşı doğrulanması.
 
-```typescript
-// paywall-sdk.d.ts
-declare global {
-  interface Window {
-    PaywallJsSdk: PaywallJsSdkType;
-    PaywallSDK: {
-      PaywallJsSdk: PaywallJsSdkType;
-    };
-  }
-}
+## Yayın öncesi kontrol listesi
 
-interface SdkResponse<T = any> {
-  success: boolean;
-  status: 'SUCCESS' | 'ACTION_REQUIRED' | 'FAILED';
-  source: 'SDK' | 'PAYWALL' | 'MASTERPASS';
-  message?: string;
-  errorCode?: string;
-  actionType?: 'BANK_OTP' | '3D' | 'MASTERPASS_OTP' | 'MERCHANT_LINK_REQUIRED';
-  data?: T;
-  providerMeta?: {
-    httpStatus?: number;
-    responseCode?: string;
-    raw?: any;
-  };
-}
+- [ ] Tutar ve taksit sunucuda belirleniyor; tarayıcıdan gelen tutar kullanılmıyor.
+- [ ] Private anahtar yalnızca sunucuda.
+- [ ] Sipariş yalnızca commit cevabı `Result: true` ise onaylanıyor.
+- [ ] Onay uç noktası ile 3D dönüş adresi aynı fonksiyonu çağırıyor.
+- [ ] Commit'ten sonra ödeme `private/query/v2` ile siparişe karşı doğrulanıyor (sipariş kodu ve tutar).
+- [ ] 3D'den önce `step.commit` sunucuya kaydediliyor; 3D dönüş adresi bu değerlerle commit ediyor.
+- [ ] Commit zaman aşımında, tekrar commit etmeden önce durum sorgulanıyor.
+- [ ] `failed` adımında `retryable` değerine göre yeniden deneme sunuluyor; her yeniden deneme yeni intent ile yapılıyor.
+- [ ] Ön provizyon kullanılıyorsa her provizyon kapatılıyor ya da iptal ediliyor.
+- [ ] Ödeme sayfasında SDK sabit bir sürümle yükleniyor; CDN kullanılıyorsa `integrity` ile.
+- [ ] CSP varsa Paywall ve Masterpass adreslerine `connect-src` ile izin verildi.
 
-interface PaywallJsSdkType {
-  InitPaywallSdk: (params: {
-    token: string;
-    environment: 'dev' | 'test' | 'prod';
-    includeMasterpassSession?: boolean;
-  }) => Promise<SdkResponse>;
-  
-  providers: {
-    masterpass: {
-      init: (params?: { accountKey?: string }) => Promise<SdkResponse>;
-      AddCard: (params: {
-        accountKey: string;
-        accountKeyType: string;
-        userId: string;
-        accountAliasName: string;
-        cardHolderName: string;
-        cardNumber: string;
-        expiryDate: string;
-        cvv: string;
-        requestReferenceNumber: string;
-        deviceFingerPrint?: string;
-      }) => Promise<SdkResponse>;
-      getCardList: (params: {
-        accountKey: string;
-        accountKeyType: string;
-        userId: string;
-      }) => Promise<SdkResponse>;
-      removeCard: (params: {
-        accountKey: string;
-        cardAlias: string;
-      }) => Promise<SdkResponse>;
-      merchantLink: (params: {
-        accountKey: string;
-      }) => Promise<SdkResponse>;
-      verifyOtp: (params: {
-        otpCode: string;
-      }) => Promise<SdkResponse>;
-      resendOtp: () => Promise<SdkResponse>;
-    };
-  };
-  
-  payment: {
-    init: (params: any) => Promise<SdkResponse>;
-    registerAndPurchase: (params: {
-      sessionId: string;
-      accountKey: string;
-      accountKeyType: string;
-      merchantUserId: string;
-      paymentDetail: {
-        amount: number;
-        currencyId: number;
-        merchantUniqueCode: string;
-        trackingCode: string;
-        successUrl: string;
-        failUrl: string;
-        clientIp: string;
-        installment: number;
-        channelId?: number;
-        tagId?: number;
-      };
-      cardData: {
-        cardNumber: string;
-        cardHolderName: string;
-        expiryDate: string;
-        cvv: string;
-        cardAlias: string;
-      };
-      products: Array<{
-        productId: string;
-        productName: string;
-        productCategory?: string;
-        productDescription?: string;
-        productAmount: number;
-      }>;
-      customer?: {
-        fullName?: string;
-        phone?: string;
-        customerId?: string;
-        email?: string;
-        identityNumber?: string;
-      };
-      force3D?: boolean;
-      secure3DModel?: string;
-      isMsisdnValidatedByMerchant?: boolean;
-    }) => Promise<SdkResponse>;
-  };
-}
+## Lisans
 
-export {};
-```
-
----
-
-## 11. Debugging
-
-### 11.1. Log Seviyeleri
-
-SDK, farklı log seviyeleri destekler:
-
-- `'none'`: Log yok
-- `'error'`: Sadece hatalar (default)
-- `'info'`: Bilgilendirme mesajları
-- `'debug'`: Detaylı debug bilgileri
-
-**Örnek:**
-
-```typescript
-await PaywallJsSdk.InitPaywallSdk({
-  environment: 'test',
-  token: 'TOKEN',
-  includeMasterpassSession: true
-});
-```
-
-### 11.2. Debug Mode Aktifleştirme
-
-Debug mode aktifleştirildiğinde, `providerMeta.raw` içinde detaylı response bilgileri bulunur:
-
-```typescript
-const result = await PaywallJsSdk.payment.init(params);
-
-if (result.providerMeta?.raw) {
-  console.log('Raw response:', result.providerMeta.raw);
-}
-```
-
-### 11.3. Provider Meta Bilgileri
-
-Tüm response'larda `providerMeta` içinde HTTP status ve response code bilgileri bulunur:
-
-```typescript
-{
-  success: true,
-  status: 'SUCCESS',
-  data: { ... },
-  providerMeta: {
-    httpStatus: 200,
-    responseCode: '0000',
-    raw: { ... } // debug mode aktifse
-  }
-}
-```
-
----
-
-## 12. Sürüm Notları
-
-### Version 1.0.4
-
-**Yeni Özellikler:**
-
-- `registerAndPurchase()` metodu eklendi - Kart kaydı ve ödeme tek seferde
-- Geliştirilmiş hata mesajları
-- TypeScript type definitions iyileştirildi
-
-**Breaking Changes:**
-
-- Yok
-
-**Deprecated Fonksiyonlar:**
-
-- Yok
-
----
-
-## 13. Destek ve İletişim
-
-### 13.1. GitHub Repository
-
-SDK'nın kaynak kodları ve dokümantasyonu GitHub'da bulunmaktadır.
-
-### 13.2. Issue Reporting
-
-Sorun bildirmek veya özellik isteği yapmak için GitHub Issues kullanabilirsiniz.
-
-### 13.3. Dokümantasyon Linkleri
-
-- [API Referansı](#4-api-referansı)
-- [Örnekler](#9-örnekler)
-- [Best Practices](#8-best-practices)
-
----
-
-## Ek Notlar
-
-- Tüm fonksiyonlar Promise döner
-- **Session oluşturma merchant backend tarafından yapılmalıdır**
-- SDK initialize edilmeden fonksiyonlar çağrılamaz
-- Session bilgileri `InitPaywallSdk()` ile otomatik SDK'ya taşınır
-- Kart bilgileri RSA ile şifrelenerek gönderilir
-- 3D Secure akışında `redirectUrl`'e yönlendirme yapılmalıdır
-- OTP doğrulama merchant backend tarafından yapılmalıdır
-- `registerAndPurchase` için `cardAlias` zorunludur
-- Response code `5001` → OTP gerekiyor
-- Response code `5010` → 3D Secure gerekiyor
-- Kullanıcı merchant'a bağlı değilse önce `merchantLink()` çağrılmalıdır
-
----
-
-**Son Güncelleme:** 2024
+Bu yazılım Paywall'a aittir. Kullanım koşulları için Paywall ile yaptığınız anlaşmaya bakın.

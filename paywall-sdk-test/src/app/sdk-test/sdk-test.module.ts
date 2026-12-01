@@ -13,6 +13,7 @@ import { SelectCardDialogComponent } from './dialogs/select-card-dialog/select-c
 import { ErrorCodesModalComponent } from './components/error-codes-modal/error-codes-modal.component';
 import { ErrorActionGuideModalComponent } from './components/error-action-guide-modal/error-action-guide-modal.component';
 import { SdkFlowDiagramComponent } from './components/sdk-flow-diagram/sdk-flow-diagram.component';
+import { MasterpassV2TestPageComponent } from './components/masterpass-v2-test-page/masterpass-v2-test-page.component';
 
 @NgModule({
   declarations: [
@@ -23,7 +24,8 @@ import { SdkFlowDiagramComponent } from './components/sdk-flow-diagram/sdk-flow-
     SelectCardDialogComponent,
     ErrorCodesModalComponent,
     ErrorActionGuideModalComponent,
-    SdkFlowDiagramComponent
+    SdkFlowDiagramComponent,
+    MasterpassV2TestPageComponent
   ],
   imports: [
     CommonModule,
