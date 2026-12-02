@@ -349,11 +349,10 @@ async function onPayClick(source) {
 | `intentId` | Evet | Sunucunuzun açtığı intent'in ID'si |
 | `source` | Evet | Ödemenin yapılacağı kart (aşağıda) |
 | `successUrl`, `failUrl` | Evet | 3D sonrası ödeyicinin döneceği adresler; `http` ya da `https` ile başlayan tam adres |
-| `products` | Evet | En az bir ürün: `productId`, `productName`, `productAmount`; isteğe bağlı `productCategory`, `productDescription`. Tutarların toplamı intent tutarına eşit olmalıdır, yoksa Paywall ödemeyi başlatmaz |
-| `customer` | Hayır | `fullName`, `phone`, `email`, `country`, `city`, `address`, `identityNumber`, `taxNumber`. Gönderilmeyen alanları Paywall doldurur |
-| `marketPlace` | Hayır | Yalnızca pazaryeri üye işyerleri: `basketAmount`, `basketDiscountType`, `basketDiscountValue`, `basketCargoType`, `basketCargoValue`. Pazaryerinde ürünlerde `memberId` ve hakediş alanları da kullanılır |
+| `products` | Evet | En az bir ürün: `productId`, `productName`, `productAmount` (0'dan büyük); isteğe bağlı `productCategory`, `productDescription`. Tutarların toplamı intent tutarına eşit olmalıdır, yoksa Paywall ödemeyi başlatmaz |
+| `customer` | Hayır | `fullName`, `phone`, `email`, `country`, `city`, `address`, `identityNumber`, `taxNumber`. Gönderilmeyen alanları Paywall `-` ile doldurur; telefon gönderilmezse Paywall rastgele bir numara üretir |
 
-Bu bilgileri sayfada oluşturmayın; sunucunuzdan alın. Sayfadaki koda ödeyici müdahale edebilir: tutar intent'te sabit olduğu için değişmez, ama dönüş adresi ya da pazaryerinde hakediş dağılımı gibi alanlar değişebilir. SDK bu değerleri doğrular (adres biçimi, ürünlerin dolu olması); geçersizse ağ çağrısı yapmadan `INVALID_PARAMETER` ile `failed` döner.
+Bu bilgileri sayfada oluşturmayın; sunucunuzdan alın. Sayfadaki koda ödeyici müdahale edebilir: tutar intent'te sabit olduğu için değişmez, ama dönüş adresi ya da ürün ve müşteri bilgileri değişebilir. SDK bu değerleri doğrular (adres biçimi, ürünlerin dolu olması); geçersizse ağ çağrısı yapmadan `INVALID_PARAMETER` ile `failed` döner.
 
 Hangi Masterpass servisinin çağrılacağını SDK `source` değerinden kendisi seçer:
 
@@ -645,7 +644,7 @@ Tutar önce bloke edilir; sonradan kesinleşen tutarı çekersiniz ya da blokeyi
 | `link()` | — | Adım | `otp_required` | `completed` |
 | `addCard({ card, alias })` | Yeni kart, karta verilecek ad | Adım | `otp_required` | `completed`; `result` eklenen kartı taşır |
 | `removeCard({ alias })` | Silinecek kart | Adım | — | `completed` |
-| `pay({ intentId, source, successUrl, failUrl, products, customer?, marketPlace? })` | Intent ID, ödeme kaynağı, sipariş bilgileri ([Adım 4](#adım-4-ödemeyi-başlatın-ve-adımları-yönetin)) | Adım | `otp_required`, `redirect_3d` | `ready_to_commit` |
+| `pay({ intentId, source, successUrl, failUrl, products, customer? })` | Intent ID, ödeme kaynağı, sipariş bilgileri ([Adım 4](#adım-4-ödemeyi-başlatın-ve-adımları-yönetin)) | Adım | `otp_required`, `redirect_3d` | `ready_to_commit` |
 
 - Her adım fonksiyonu `failed` dönebilir ve hiçbir zaman hata fırlatmaz.
 - `create` ve `getAccount` veri döner. Hata durumunda `code`, `message`, `origin` ve `retryable` alanlarını taşıyan bir `PaywallSdkError` fırlatırlar.

@@ -1311,8 +1311,8 @@
     }
 
     /**
-     * The order details payment init carries next to the intent: return addresses, products, customer
-     * and marketplace data, checked here so a bad value fails before any call and in Paywall's shape.
+     * The order details payment init carries next to the intent: return addresses, products and the
+     * customer, checked here so a bad value fails before any call and in Paywall's shape.
      * The amount is not among them; Paywall takes it from the intent and checks the products against it.
      */
     function readOrder(params, language) {
@@ -1324,13 +1324,11 @@
             throw sdkError('INVALID_PARAMETER', language);
         const products = params.products.map((product) => readProduct(product, language));
         const customer = readCustomer(params.customer);
-        const marketPlace = readMarketPlace(params.marketPlace);
         return {
             PaymentDetail: {
                 MerchantSuccessBackUrl: successUrl,
                 MerchantFailBackUrl: failUrl,
                 ChannelId: WEB_CHANNEL_ID,
-                ...(marketPlace && { MarketPlace: marketPlace }),
             },
             ...(customer && { Customer: customer }),
             Products: products,
@@ -1349,17 +1347,6 @@
             ProductAmount: product.productAmount,
             ProductCategory: text(product.productCategory),
             ProductDescription: text(product.productDescription),
-            MemberId: number(product.memberId),
-            MemberEarningCalculated: flag(product.memberEarningCalculated),
-            MemberEarning: number(product.memberEarning),
-            MemberCustomCommission: flag(product.memberCustomCommission),
-            MemberCommission: number(product.memberCommission),
-            DiscountOwnerType: number(product.discountOwnerType),
-            DiscountType: number(product.discountType),
-            DiscountValue: number(product.discountValue),
-            CargoType: number(product.cargoType),
-            CargoCurrencyId: number(product.cargoCurrencyId),
-            CargoCost: number(product.cargoCost),
         });
     }
     function readCustomer(customer) {
@@ -1377,18 +1364,6 @@
         });
         return Object.keys(fields).length > 0 ? fields : undefined;
     }
-    function readMarketPlace(marketPlace) {
-        if (!marketPlace || typeof marketPlace !== 'object')
-            return undefined;
-        const fields = pick({
-            BasketAmount: number(marketPlace.basketAmount),
-            BasketDiscountType: number(marketPlace.basketDiscountType),
-            BasketDiscountValue: number(marketPlace.basketDiscountValue),
-            BasketCargoType: number(marketPlace.basketCargoType),
-            BasketCargoValue: number(marketPlace.basketCargoValue),
-        });
-        return Object.keys(fields).length > 0 ? fields : undefined;
-    }
     /** An absolute http or https address; Paywall sends the payer there after 3D. */
     function httpUrl(value) {
         if (typeof value !== 'string')
@@ -1403,16 +1378,10 @@
         }
     }
     function isAmount(value) {
-        return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+        return typeof value === 'number' && Number.isFinite(value) && value > 0;
     }
     function text(value) {
         return typeof value === 'string' && value.trim() ? value.trim() : undefined;
-    }
-    function number(value) {
-        return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-    }
-    function flag(value) {
-        return typeof value === 'boolean' ? value : undefined;
     }
     /** Drops the fields left undefined, so Paywall applies its own defaults. */
     function pick(fields) {
@@ -1554,7 +1523,7 @@
                 intentId,
                 source: {
                     type: 'new',
-                    card: { ...paywallCard, CardAlias: alias, SaveCard: true },
+                    card: paywallCard,
                     payload: { service: 'registerAndPurchase', card, alias },
                 },
             };
@@ -1585,7 +1554,6 @@
                 CardMasked: maskCard(firstSix, lastFour),
                 // TODO(backend): Masterpass's card list has no holder name; the customer's name, else the alias (1.x).
                 OwnerName: customerName ?? alias,
-                CardAlias: alias,
             },
             payload: { service: 'payment', alias },
         };

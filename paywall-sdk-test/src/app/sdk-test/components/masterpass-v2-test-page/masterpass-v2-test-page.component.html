@@ -187,7 +187,7 @@
             <div class="form-group"><label>failUrl</label><input class="form-control mono" [(ngModel)]="failUrl" /></div>
           </div>
 
-          <h3>Ürünler <small>toplam <b>{{ productTotal | number: '1.2-2' }}</b> · intent tutarına eşit olmalı</small></h3>
+          <h3>Ürünler <small>toplam <b>{{ productTotal | number: '1.2-2' }}</b> · intent tutarına eşit olmalı · her tutar 0'dan büyük</small></h3>
           <div class="product-list">
             <div class="product-row" *ngFor="let product of products; let i = index">
               <input class="form-control" [(ngModel)]="product.productId" placeholder="productId" />
