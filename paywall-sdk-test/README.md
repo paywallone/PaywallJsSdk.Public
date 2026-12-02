@@ -212,7 +212,7 @@ Başarısız (banka reddi):
 | `create` → `INVALID_OPTIONS` | Temp token boş | Token'ı yapıştırın |
 | `create` → `PAYWALL_ERROR`, `cause.code: "1001"` | Token bulunamadı: süresi dolmuş ya da başka ortamın token'ı | Seçili ortamdan yeni token alın |
 | `create` → `MASTERPASS_SESSION_MISSING` | Token Masterpass oturumu taşımıyor | Temp token'ı `IncludeMasterpassSession: true` ile alın |
-| `pay` → `INVALID_PARAMETER` | Intent ID, ürün ya da dönüş adresi eksik veya geçersiz | Alanları kontrol edin |
+| `pay` → `INVALID_PARAMETER` | Intent ID, ürün ya da dönüş adresi eksik veya geçersiz (ürün tutarı 0'dan büyük olmalı) | Alanları kontrol edin |
 | `pay` → `CARD_NOT_FOUND` | Seçilen kart hesapta yok | `getAccount` ile listeyi yenileyin |
 | `pay` → `INTENT_ALREADY_USED` | Intent ile daha önce ödeme başlatıldı | Yeni intent açın |
 | `pay` → `INTENT_EXPIRED` | Intent'in 15 dakikası doldu | Yeni intent açın |

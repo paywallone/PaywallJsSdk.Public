@@ -162,30 +162,14 @@ interface PayParams {
     products: Product[];
     /** Optional; Paywall fills what is missing. */
     customer?: Customer;
-    /** Marketplace merchants only. */
-    marketPlace?: MarketPlace;
 }
 interface Product {
     productId: string;
     productName: string;
+    /** Greater than 0. */
     productAmount: number;
     productCategory?: string;
     productDescription?: string;
-    /** Marketplace merchants: the seller, required there. */
-    memberId?: number;
-    memberEarningCalculated?: boolean;
-    memberEarning?: number;
-    memberCustomCommission?: boolean;
-    /** 0-100, when memberCustomCommission is true. */
-    memberCommission?: number;
-    /** 0: no discount. */
-    discountOwnerType?: number;
-    discountType?: number;
-    discountValue?: number;
-    /** 0: no cargo. */
-    cargoType?: number;
-    cargoCurrencyId?: number;
-    cargoCost?: number;
 }
 interface Customer {
     fullName?: string;
@@ -196,13 +180,6 @@ interface Customer {
     address?: string;
     identityNumber?: string;
     taxNumber?: string;
-}
-interface MarketPlace {
-    basketAmount?: number;
-    basketDiscountType?: number;
-    basketDiscountValue?: number;
-    basketCargoType?: number;
-    basketCargoValue?: number;
 }
 interface MasterpassApi {
     /** Throws PaywallSdkError. */
@@ -235,4 +212,4 @@ declare const PaywallSDK: Readonly<{
 declare const SDK_VERSION = "2.0.0-alpha.0";
 
 export { PaywallSDK, PaywallSdkError, SDK_VERSION, create };
-export type { Account, AccountState, AccountStep, AddCardParams, AddedCard, CommitParams, CompletedStep, CreateOptions, Customer, Environment, ErrorOrigin, FailedStep, Language, MarketPlace, MasterpassApi, MasterpassCard, NewCard, OtpError, OtpKind, OtpRequiredStep, PayParams, PaymentSource, PaymentStep, PaywallSdkInstance, Product, ReadyToCommitStep, Redirect3dStep, RemoveCardParams };
+export type { Account, AccountState, AccountStep, AddCardParams, AddedCard, CommitParams, CompletedStep, CreateOptions, Customer, Environment, ErrorOrigin, FailedStep, Language, MasterpassApi, MasterpassCard, NewCard, OtpError, OtpKind, OtpRequiredStep, PayParams, PaymentSource, PaymentStep, PaywallSdkInstance, Product, ReadyToCommitStep, Redirect3dStep, RemoveCardParams };
