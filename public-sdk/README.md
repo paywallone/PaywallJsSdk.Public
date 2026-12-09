@@ -317,6 +317,8 @@ async function onPayClick(source) {
 | `products` | Evet | En az bir ürün: `productId`, `productName`, `productAmount` (0'dan büyük); isteğe bağlı `productCategory`, `productDescription`. Tutarların toplamı intent tutarına eşit olmalıdır, yoksa Paywall ödemeyi başlatmaz |
 | `customer` | Hayır | `fullName`, `phone`, `email`, `country`, `city`, `address`, `identityNumber`, `taxNumber`. Gönderilmeyen alanları Paywall `-` ile doldurur; telefon gönderilmezse Paywall rastgele bir numara üretir |
 
+`customer.identityNumber` ya dolu (ödeyicinin kimlik numarası) ya da `null` gönderilmelidir. `-`, `0` gibi yer tutucu değerler göndermeyin: Masterpass kartı kaydetmeden yapılan ödemede kimlik numarasının en az 5 karakter olmasını ister ve yer tutucuyla gelen ödemeyi reddeder.
+
 Bu bilgileri sayfada oluşturmayın; sunucunuzdan alın. Sayfadaki koda ödeyici müdahale edebilir: tutar intent'te sabit olduğu için değişmez, ama dönüş adresi ya da ürün ve müşteri bilgileri değişebilir. SDK bu değerleri doğrular (adres biçimi, ürünlerin dolu olması); geçersizse ağ çağrısı yapmadan `INVALID_PARAMETER` ile `failed` döner.
 
 Hangi Masterpass servisinin çağrılacağını SDK `source` değerinden kendisi seçer:
@@ -327,7 +329,7 @@ Hangi Masterpass servisinin çağrılacağını SDK `source` değerinden kendisi
 | Yeni kart, kaydetmeden | `{ type: 'new', card }` |
 | Yeni kart, kaydederek | `{ type: 'new', card, save: { alias: 'Kart adı' } }` |
 
-Kayıtlı kartla ödemede SDK kartın BIN'ini ve maskeli numarasını `getAccount()`'un okuduğu listeden alır. Sayfa listeyi okumadıysa SDK bir kez kendisi okur. Hesapta o adla kart yoksa `pay` `CARD_NOT_FOUND` ile `failed` döner.
+Kayıtlı kartla ödemede SDK kartın BIN'ini ve maskeli numarasını `getAccount()`'un okuduğu listeden alır. Sayfa listeyi okumadıysa SDK bir kez kendisi okur. Hesapta o adla kart yoksa `pay` `CARD_NOT_FOUND` ile `failed` döner. Paywall'a BIN olarak kartın ilk 8 hanesi gider; kayıtlı kartta Masterpass 8 haneden azını verirse verdiği kadarı gider.
 
 Kart kaydetme yöntemlerinin farkı [Yeni kartı kaydederek ödeme](#yeni-kartı-kaydederek-ödeme) bölümündedir.
 
@@ -362,7 +364,7 @@ Her adımda `success` alanı vardır. Yalnızca `failed` adımında `false`'tur;
 | `failed` | `false` | İşlem ilerleyemedi | `code`, `message`, `origin`, `retryable` | — | Mesaj gösterir; `retryable` ve `code`'a göre davranır |
 
 - `ready_to_commit`, `completed` ve `failed` son durumlardır.
-- `commit` alanı `{ sessionId, masterpassPaymentId }` taşır; sunucunuz commit'i bu iki değerle yapar. Bunlar yalnızca tarayıcıda vardır: ödeme kimliği ödeme başlatılırken üretilir, oturum da o sırada yenilenebilir.
+- `commit` alanı `{ sessionId, masterpassPaymentId, paymentId, uniqueCode, merchantUniqueCode }` taşır. Sunucunuz commit'i `sessionId` ve `masterpassPaymentId` ile yapar. `paymentId` Paywall'daki ödemenin numarası, `uniqueCode` Paywall'daki ödemenin benzersiz kodu, `merchantUniqueCode` intent'teki sipariş kodunuzdur; bu üçü commit isteğine eklenmez. Bunlar yalnızca tarayıcıda vardır: ödeme kimlikleri ödeme başlatılırken üretilir, oturum da o sırada yenilenebilir.
 - `pay` için "başarılı" anlamına gelen bir durum yoktur. Ödemenin son durumu `ready_to_commit`'tir; para commit ile çekilir.
 - **Bir adım tek bir sonraki adıma götürür.** `submit` ve `resend` yeni bir adım döner; eskisini bırakın. Aynı adımda yalnızca ilk çağrı çalışır; sonraki çağrılar (örneğin çift tıklama) aynı sonraki adımı döner.
 - Akış başlatan fonksiyonlar hata fırlatmaz; her durumda bir adım döner.
@@ -431,7 +433,7 @@ if (step.status === 'failed') {
 
 ## Adım 5: Commit edin (sunucu)
 
-Sayfa `ready_to_commit` aldığında adımın `commit` alanını (`sessionId`, `masterpassPaymentId`) sunucunuza gönderir. Sunucunuz bu iki değerle commit eder. Tutar ve taksit intent'ten gelir; commit isteğinde yoktur.
+Sayfa `ready_to_commit` aldığında adımın `commit` alanını (`sessionId`, `masterpassPaymentId`, `paymentId`, `uniqueCode`, `merchantUniqueCode`) sunucunuza gönderir. Sunucunuz `sessionId` ve `masterpassPaymentId` ile commit eder. `paymentId` (Paywall'daki ödemenin numarası), `uniqueCode` (Paywall'daki ödemenin benzersiz kodu) ve `merchantUniqueCode` (intent'teki sipariş kodunuz) commit isteğinde yoktur; ödemeyi Paywall tarafında bulabilmek için siparişinizle birlikte saklayın. Tutar ve taksit intent'ten gelir; commit isteğinde yoktur.
 
 **İstek:** `POST /api/paywall/masterpass/payment/commit` — Private anahtar
 
@@ -449,15 +451,15 @@ Sayfa `ready_to_commit` aldığında adımın `commit` alanını (`sessionId`, `
 ```js
 // redirect_3d adımında sayfa, bankaya gitmeden önce commit değerlerini buraya kaydeder
 app.post('/orders/:id/commit-params', async (req, res) => {
-  const { sessionId, masterpassPaymentId } = req.body;
-  await orders.update(req.params.id, { sessionId, masterpassPaymentId });
+  const { sessionId, masterpassPaymentId, paymentId, uniqueCode, merchantUniqueCode } = req.body;
+  await orders.update(req.params.id, { sessionId, masterpassPaymentId, paymentId, uniqueCode, merchantUniqueCode });
   res.json({ ok: true });
 });
 
 // ready_to_commit adımında sayfa buraya gelir
 app.post('/orders/:id/confirm', async (req, res) => {
-  const { sessionId, masterpassPaymentId } = req.body;
-  await orders.update(req.params.id, { sessionId, masterpassPaymentId });
+  const { sessionId, masterpassPaymentId, paymentId, uniqueCode, merchantUniqueCode } = req.body;
+  await orders.update(req.params.id, { sessionId, masterpassPaymentId, paymentId, uniqueCode, merchantUniqueCode });
   res.json(await confirm(await orders.get(req.params.id)));
 });
 
@@ -523,6 +525,12 @@ async function runAccountStep(first) {
 
 `NOT_LINKED` durumdaki ödeyicinin Masterpass hesabını üye işyerinize bağlar. Masterpass telefona kod gönderir (`kind: 'MASTERPASS'`).
 
+Masterpass hesabın zaten bağlı olduğunu söylerse SDK hesabı bir kez okur:
+
+- Hesap bu ödeyiciye bağlıysa `link` `completed` döner.
+- Telefonun Masterpass hesabı sitenizde başka bir üyeliğe bağlıysa `link` `ACCOUNT_LINKED_TO_OTHER_USER` ile `failed` döner. Bu durum, aynı telefonla iki üyelik açmış bir ödeyicinin ikinci üyeliğinde görülür.
+- Ödeyicinin kullanıcı kimliği başka bir Masterpass hesabına bağlıysa `link` `ACCOUNT_IN_USE` ile `failed` döner.
+
 ```js
 const step = await runAccountStep(sdk.masterpass.link());
 if (step.status === 'completed') {
@@ -540,6 +548,8 @@ if (step.status === 'completed') {
 ```
 
 Masterpass kart eklemede banka kodu ister (`kind: 'BANK'`).
+
+Hesapta aynı adla bir kart varsa `addCard` Masterpass'e gitmeden `CARD_ALIAS_IN_USE` ile `failed` döner. Büyük/küçük harf farkı aynı ad sayılır. Masterpass böyle bir kartı hata vermeden başka bir adla kaydettiği için bu kontrol SDK'dadır; aksi halde o adla yapılan ödeme diğer karttan çekilirdi. SDK kontrol için `getAccount()`'un okuduğu listeyi kullanır; liste okunmamışsa ya da son kart işleminden sonra okunmadıysa bir kez kendisi okur.
 
 ### Kart silme (`removeCard`)
 
@@ -560,6 +570,7 @@ Yeni kartla ödeyen ödeyici kartını Masterpass'e kaydedebilir. Bunu `pay` ça
 - **Ödeme başarısız olursa** kart kaydedilmez.
 - **Kart hesapta zaten kayıtlıysa** ödeme alınır, kart yeniden eklenmez.
 - **Hesap azami kart sayısındaysa** `pay` ilk adımda `failed` (`MAX_NUMBER_OF_CARDS_REACHED`) döner; para çekilmez.
+- **Hesapta aynı adla bir kart varsa** `pay` ödemeyi başlatmadan `CARD_ALIAS_IN_USE` ile `failed` döner (`addCard`'daki kontrolün aynısı). Kart listesi okunamazsa ödeme kontrolsüz devam eder.
 - SDK'nın son adımı yine `ready_to_commit`'tir; kayıt için ayrı bir çağrı yoktur.
 
 ```js
@@ -688,10 +699,11 @@ Masterpass'in hata kodları aşağıdaki kodlara indirgenir. Her kodun Türkçe 
 | `ACCOUNT_NOT_LINKED` | Hesap üye işyerine bağlı değil | `link()` çağırır |
 | `ACCOUNT_UNAVAILABLE` | Hesap bloke, silinmiş ya da güvenlik nedeniyle kapalı | Masterpass dışı bir ödeme yöntemi önerir |
 | `ACCOUNT_IN_USE` | Kullanıcı kimliği başka bir hesaba bağlı | Mesaj gösterir |
+| `ACCOUNT_LINKED_TO_OTHER_USER` | Telefonun Masterpass hesabı sitenizde başka bir üyeliğe bağlı | Mesaj gösterir; ödeyici Masterpass'i diğer üyeliğinde kullanır ya da kaydetmeden öder |
 | `PHONE_NUMBER_CHANGED` | Hesaptaki telefon numarası güncel değil | Mesaj gösterir |
 | `CARD_NOT_FOUND` | Kart bulunamadı | Kart listesini `getAccount()` ile yeniler |
 | `CARD_ALREADY_EXISTS` | Kart hesapta zaten kayıtlı | Mesaj gösterir |
-| `CARD_ALIAS_IN_USE` | Kart adı başka bir kartta kullanılıyor | Başka bir kart adı ister |
+| `CARD_ALIAS_IN_USE` | Kart adı başka bir kartta kullanılıyor (`addCard` ve kaydederek ödemede SDK kendisi de kontrol eder) | Başka bir kart adı ister |
 | `INVALID_CARD_ALIAS` | Kart adı kart numarası içeriyor | Başka bir kart adı ister |
 | `MAX_NUMBER_OF_CARDS_REACHED` | Hesap en fazla kart sayısında | Bir kartı sildirir ya da kaydetmeden ödemeyi önerir |
 | `INVALID_CARD_NUMBER`, `INVALID_CVV` | Kart numarası ya da CVV geçersiz | Kart bilgisini yeniden girdirir |

@@ -127,6 +127,8 @@ Adım `ready_to_commit` olunca (3D'de `redirect_3d` geldiğinde) **Bekleyen adı
 }
 ```
 
+Gövdenin altında adımın `paymentId`, `uniqueCode` ve `merchantUniqueCode` değerleri de görünür. Bunlar Paywall'daki ödemenin numarası, ödemenin benzersiz kodu ve intent'teki sipariş kodudur; commit gövdesine eklenmez, ödemeyi Paywall tarafında bulmak için siparişle birlikte saklanır.
+
 3D'de sayfa bankaya gidince kaybolur; commit gövdesini **yönlendirmeden önce** kopyalayın. Bankadan dönüşte sayfanın üstünde "3D'den dönüldü" bandı görünür; commit'i kopyaladığınız gövdeyle yapın.
 
 ## Ekran
@@ -172,7 +174,10 @@ Kod istendi (`pay`, `link`, `addCard`):
   "url": "https://...",
   "commit": {
     "sessionId": "153f54ee-08e5-42a4-b69c-3b695aeb9f25",
-    "masterpassPaymentId": "2f502dee-d301-4d7d-87cd-55367dc43457"
+    "masterpassPaymentId": "2f502dee-d301-4d7d-87cd-55367dc43457",
+    "paymentId": 123456,
+    "uniqueCode": "e766188a-9881-417e-ba1c-ba091dbbaeb5",
+    "merchantUniqueCode": "order-001"
   }
 }
 ```
@@ -185,7 +190,10 @@ Doğrulama bitti, commit bekleniyor:
   "success": true,
   "commit": {
     "sessionId": "153f54ee-08e5-42a4-b69c-3b695aeb9f25",
-    "masterpassPaymentId": "2f502dee-d301-4d7d-87cd-55367dc43457"
+    "masterpassPaymentId": "2f502dee-d301-4d7d-87cd-55367dc43457",
+    "paymentId": 123456,
+    "uniqueCode": "e766188a-9881-417e-ba1c-ba091dbbaeb5",
+    "merchantUniqueCode": "order-001"
   }
 }
 ```
