@@ -135,6 +135,10 @@
             tr: 'Bu kullanıcı başka bir Masterpass hesabına bağlı.',
             en: 'This user is already linked to another Masterpass account.',
         },
+        ACCOUNT_LINKED_TO_OTHER_USER: {
+            tr: 'Bu telefon numarasının Masterpass hesabı bu sitede başka bir üyeliğe bağlı.',
+            en: 'The Masterpass account of this phone number is linked to another membership on this site.',
+        },
         PHONE_NUMBER_CHANGED: {
             tr: 'Masterpass hesabınızdaki telefon numarası güncel değil.',
             en: 'The phone number on your Masterpass account is out of date.',
@@ -427,6 +431,8 @@
             this.masterpassEndpoint = masterpassEndpoint;
             /** The payer's saved cards from the last getAccount; paying with one needs its BIN and mask. */
             this.savedCards = new Map();
+            /** Whether savedCards holds a list read since the last change; an empty list is a list too. */
+            this.cardsRead = false;
             this.sessionId = sessionId;
         }
         static fromVerify(body, environment, language) {
@@ -441,6 +447,10 @@
         }
         rememberCards(cards) {
             this.savedCards = new Map(cards.map((card) => [card.alias, card]));
+            this.cardsRead = true;
+        }
+        get knowsCards() {
+            return this.cardsRead;
         }
         savedCard(alias) {
             return this.savedCards.get(alias);
@@ -448,6 +458,16 @@
         /** After a card is added, removed or the account linked; the next lookup reads the list again. */
         forgetCards() {
             this.savedCards.clear();
+            this.cardsRead = false;
+        }
+        /** Whether a saved card has this alias, letter case aside (Masterpass may not tell them apart). */
+        hasCardAlias(alias) {
+            const wanted = alias.toLocaleLowerCase('tr-TR');
+            for (const saved of this.savedCards.keys()) {
+                if (saved.toLocaleLowerCase('tr-TR') === wanted)
+                    return true;
+            }
+            return false;
         }
         /** Headers that authorise a Paywall call with the temp token (1.x sends both). */
         get paywallAuth() {
@@ -683,13 +703,16 @@
         const holderName = String(card.holderName ?? '').trim();
         if (!holderName)
             throw sdkError('INVALID_CARD_HOLDER_NAME', language);
-        // PCI DSS allows the first eight digits only for PANs of 16 digits or more.
-        const bin = number.slice(0, number.length >= 16 ? 8 : 6);
+        // Paywall takes the first eight digits as the BIN, whatever the card's length.
+        const bin = number.slice(0, 8);
         return { number, expiry, cvv, holderName, bin, masked: maskCard(number.slice(0, 6), number.slice(-4)) };
     }
-    /** Paywall's masked card number: first six and last four digits, 16 characters (CardMasked allows 16). */
-    function maskCard(firstSix, lastFour) {
-        return `${firstSix}******${lastFour}`;
+    /**
+     * Paywall's masked card number: the first six digits and the last ones, 16 characters (CardMasked
+     * allows 16). Masterpass shows the last two digits only for some cards (15-digit Amex).
+     */
+    function maskCard(firstSix, lastDigits) {
+        return `${firstSix}${'*'.repeat(16 - firstSix.length - lastDigits.length)}${lastDigits}`;
     }
     function checkAlias(alias, language) {
         const trimmed = typeof alias === 'string' ? alias.trim() : '';
@@ -794,6 +817,8 @@
             'ONLY_MASTERPASS_ACCOUNTS_CAN_USE_THIS_SERVICE',
         ],
         ACCOUNT_IN_USE: ['MERCHANT_USER_ID_ALREADY_IN_USE'],
+        // link() reads the account first: the code reaches the page only when this payer is not the one linked.
+        ACCOUNT_LINKED_TO_OTHER_USER: ['ACCOUNT_IS_ALREADY_LINKED_TO_THIS_MERCHANT'],
         PHONE_NUMBER_CHANGED: ['MSISDN_HAS_BEEN_CHANGED'],
         CARD_NOT_FOUND: ['CARD_NOT_FOUND', 'OLD_CARD_NOT_FOUND', 'RECIPIENT_CARD_NOT_FOUND', 'ACCOUNT_DOES_NOT_HAVE_ANY_RECIPIENT_CARD'],
         CARD_ALREADY_EXISTS: ['CARD_ALREADY_EXISTS', 'NEW_CARD_ALREADY_EXISTS'],
@@ -1097,6 +1122,11 @@
         }
         throw masterpassError(outcome, ctx);
     }
+    /** Link answers that may mean the link is already in place. */
+    const ALREADY_LINKED = new Set([
+        'ACCOUNT_IS_ALREADY_LINKED_TO_THIS_MERCHANT',
+        'MERCHANT_USER_ID_ALREADY_IN_USE',
+    ]);
     function link(ctx) {
         return runFlow(ctx, async () => {
             ctx.session.assertActive('account');
@@ -1113,9 +1143,14 @@
             const outcome = await ctx.gateway.call((sdk) => sdk.accountService.linkToMerchant, accountKey(ctx), {
                 token: flow.token,
             });
-            // The account is already where the payer wanted it.
-            if (outcome.errorCode === 'ACCOUNT_IS_ALREADY_LINKED_TO_THIS_MERCHANT')
-                return completed(undefined);
+            if (ALREADY_LINKED.has(outcome.errorCode ?? '')) {
+                // Masterpass gives these also when the phone or the user ID is linked to someone else on this
+                // merchant (test report Y4); only the account read tells whether this payer's link is in place.
+                const account = await getAccount(ctx);
+                if (account.state === 'LINKED')
+                    return completed(undefined);
+                return failed(masterpassError(outcome, ctx));
+            }
             return continueFlow(flow, outcome, null);
         });
     }
@@ -1124,6 +1159,7 @@
             const card = checkCard(params?.card, ctx.language);
             const alias = checkAlias(params?.alias, ctx.language);
             ctx.session.assertActive('account');
+            await checkAliasFree(ctx, alias);
             // The returned steps live as long as the page keeps them; they hold the masked number, never the card.
             const maskedNumber = card.masked;
             // TODO(backend): R11 wants a Masterpass token without the 3D method for addCard; until Paywall
@@ -1151,6 +1187,16 @@
             }, { token: flow.token });
             return continueFlow(flow, outcome, null);
         });
+    }
+    /**
+     * Masterpass saves a card under a taken alias by quietly renaming it, and paying by the alias then
+     * charges the other card (test report Y1). The card list is read first when the session has none.
+     */
+    async function checkAliasFree(ctx, alias) {
+        if (!ctx.session.knowsCards)
+            await getAccount(ctx);
+        if (ctx.session.hasCardAlias(alias))
+            throw sdkError('CARD_ALIAS_IN_USE', ctx.language);
     }
     function removeCard(ctx, params) {
         return runFlow(ctx, async () => {
@@ -1268,12 +1314,24 @@
         const requestBody = masterpass?.MasterpassRequestBody;
         const masterpassToken = stripBearer(masterpass?.MasterpassToken);
         const masterpassPaymentId = masterpass?.Paywall?.MasterpassPaymentId;
-        if (!requestBody || typeof requestBody !== 'object' || !masterpassToken || !masterpassPaymentId) {
+        const paymentId = masterpass?.Paywall?.PaymentId;
+        const uniqueCode = text$1(masterpass?.Paywall?.UniqueCode);
+        const merchantUniqueCode = text$1(masterpass?.Paywall?.MerchantUniqueKey);
+        if (!requestBody ||
+            typeof requestBody !== 'object' ||
+            !masterpassToken ||
+            !masterpassPaymentId ||
+            !Number.isSafeInteger(paymentId) ||
+            !uniqueCode ||
+            !merchantUniqueCode) {
             throw sdkError('INVALID_RESPONSE', language, 'PAYWALL');
         }
         return {
             sessionId: body.Session?.SessionRenewed === true ? body.Session.SessionId : undefined,
             masterpassPaymentId,
+            paymentId: paymentId,
+            uniqueCode,
+            merchantUniqueCode,
             returnQueryString: masterpass?.Paywall?.MasterpassReturnQueryString,
             requestBody,
             masterpassToken,
@@ -1308,6 +1366,9 @@
         if (!trimmed)
             return undefined;
         return trimmed.replace(/^Bearer\s+/i, '');
+    }
+    function text$1(value) {
+        return typeof value === 'string' && value.trim() ? value.trim() : undefined;
     }
 
     /**
@@ -1484,6 +1545,8 @@
             const { intentId, source } = readParams(params, ctx.language);
             const order = readOrder(params, ctx.language);
             ctx.session.assertActive('payment');
+            if (source.type === 'new' && source.payload.alias)
+                await checkSaveAlias(ctx, source.payload.alias);
             const { card, payload } = source.type === 'saved' ? await savedCardChoice(ctx, source.alias, order.Customer?.FullName) : source;
             const init = await initPayment(ctx.paywall, ctx.session.paywallAuth, { SessionId: ctx.session.sessionId, MasterpassIntentId: intentId, Card: card, ...order }, ctx.language);
             if (init.sessionId)
@@ -1531,6 +1594,16 @@
         throw sdkError('INVALID_PARAMETER', language);
     }
     /**
+     * The card to save must not take a saved card's alias (see checkAliasFree). The list is read with the
+     * session's own token; when that read fails the payment, which has its own token, goes on unchecked.
+     */
+    async function checkSaveAlias(ctx, alias) {
+        if (!ctx.session.knowsCards)
+            await getAccount(ctx).catch(() => undefined);
+        if (ctx.session.hasCardAlias(alias))
+            throw sdkError('CARD_ALIAS_IN_USE', ctx.language);
+    }
+    /**
      * Paywall needs a saved card's BIN and mask. They come from the card list getAccount read; when the
      * page has not read it (or the card was added since), it is read once here.
      */
@@ -1543,15 +1616,22 @@
         if (!card)
             throw sdkError('CARD_NOT_FOUND', ctx.language);
         const masked = card.maskedNumber.replace(/\s/g, '');
-        const firstSix = /^\d{6}/.exec(card.bin)?.[0] ?? /^\d{6}/.exec(masked)?.[0];
-        const lastFour = /\d{4}$/.exec(masked)?.[0];
-        if (!firstSix || !lastFour)
+        // Paywall wants eight BIN digits: the longer of the list's BIN and the mask's leading digits gives
+        // them; fewer go only when Masterpass gives no more.
+        const binDigits = [card.bin, masked]
+            .map((text) => /^\d*/.exec(text)?.[0] ?? '')
+            .reduce((longer, digits) => (digits.length > longer.length ? digits : longer))
+            .slice(0, 8);
+        const firstSix = binDigits.length >= 6 ? binDigits.slice(0, 6) : undefined;
+        // Masterpass masks a 15-digit Amex as 374427*******03: two digits at the end, not four.
+        const lastDigits = /\d{2,4}$/.exec(masked)?.[0];
+        if (!firstSix || !lastDigits)
             throw sdkError('INVALID_RESPONSE', ctx.language, 'MASTERPASS');
         return {
             card: {
                 IsSavedCard: true,
-                CardBin: /^\d{6,8}$/.test(card.bin) ? card.bin : firstSix,
-                CardMasked: maskCard(firstSix, lastFour),
+                CardBin: binDigits,
+                CardMasked: maskCard(firstSix, lastDigits),
                 // TODO(backend): Masterpass's card list has no holder name; the customer's name, else the alias (1.x).
                 OwnerName: customerName ?? alias,
             },
@@ -1567,7 +1647,13 @@
     function paymentHandlers(ctx, init) {
         const enqueue = reportQueue();
         /** Paywall's commit takes these; the session ID is read after init, which may have renewed it. */
-        const commit = { sessionId: ctx.session.sessionId, masterpassPaymentId: init.masterpassPaymentId };
+        const commit = {
+            sessionId: ctx.session.sessionId,
+            masterpassPaymentId: init.masterpassPaymentId,
+            paymentId: init.paymentId,
+            uniqueCode: init.uniqueCode,
+            merchantUniqueCode: init.merchantUniqueCode,
+        };
         let started = false;
         /** A mark of this attempt, with what Masterpass answered (if it did). */
         const send = (outcome, request) => () => markPayment(ctx.paywall, ctx.session.paywallAuth, {
@@ -1719,4 +1805,4 @@
     exports.create = create;
 
 }));
-//# sourceMappingURL=paywall-jssdk.2.0.0-alpha.0.umd.js.map
+//# sourceMappingURL=index.umd.js.map

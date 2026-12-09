@@ -9,8 +9,8 @@
 
   <div class="banner" *ngIf="threeDResult">
     <strong>3D'den dönüldü: {{ threeDResult }}.</strong>
-    Sonucu tarayıcı değil commit belirler: backend'den <code>POST /api/paywall/masterpass/v2/payment/commit</code>
-    ile <code>MasterpassIntentId</code> gönderin.
+    Sonucu tarayıcı değil commit belirler: backend'den <code>POST /api/paywall/masterpass/payment/commit</code>
+    ile 3D'ye gitmeden önce kaydettiğiniz <code>SessionId</code> ve <code>MasterpassPaymentId</code>'yi gönderin.
     <button class="link-btn" (click)="clearThreeDResult()">Kapat</button>
   </div>
 
@@ -331,6 +331,11 @@
     <ng-container *ngIf="commitBody">
       <span class="io-label">Commit gövdesi · POST /api/paywall/masterpass/payment/commit</span>
       <pre>{{ commitBody }}</pre>
+      <p class="muted" *ngIf="commitExtras as extras">
+        paymentId: <b class="mono">{{ extras.paymentId }}</b> · uniqueCode: <b class="mono">{{ extras.uniqueCode }}</b> ·
+        merchantUniqueCode: <b class="mono">{{ extras.merchantUniqueCode }}</b><br />
+        Paywall'daki ödeme numarası, ödemenin benzersiz kodu ve sipariş kodu; commit gövdesinde yoktur, siparişle birlikte saklanır.
+      </p>
       <div class="action-group">
         <button class="btn btn-secondary btn-sm" (click)="copyCommitBody()">Commit gövdesini kopyala</button>
         <button class="btn btn-sm" *ngIf="threeDUrl" (click)="redirect3d()">3D sayfasına git · step.redirect()</button>

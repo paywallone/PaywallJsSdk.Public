@@ -56,11 +56,17 @@ interface OtpRequiredStep<TNext> {
 }
 /**
  * What the merchant server commits with (Paywall's commit takes SessionId and MasterpassPaymentId).
- * Only the browser has them: the payment ID comes from payment init, and the session may be renewed there.
+ * Only the browser has them: the payment IDs come from payment init, and the session may be renewed there.
  */
 interface CommitParams {
     readonly sessionId: string;
     readonly masterpassPaymentId: string;
+    /** Paywall's ID of the payment (PaymentId). Not sent with commit; for finding the payment in Paywall. */
+    readonly paymentId: number;
+    /** Paywall's unique code of the payment (UniqueCode). Not sent with commit. */
+    readonly uniqueCode: string;
+    /** The intent's order code (MerchantUniqueKey), as Paywall recorded it. Not sent with commit. */
+    readonly merchantUniqueCode: string;
 }
 /** The payer goes to the bank's 3D page; the merchant server continues at the return address. */
 interface Redirect3dStep {

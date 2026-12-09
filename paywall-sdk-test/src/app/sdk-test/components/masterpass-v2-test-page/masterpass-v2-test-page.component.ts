@@ -2,6 +2,7 @@ import { ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
 import type {
   Account,
   AccountStep,
+  CommitParams,
   Customer,
   Environment,
   Language,
@@ -215,6 +216,14 @@ export class MasterpassV2TestPageComponent implements OnInit, OnDestroy {
     if (step?.status !== 'ready_to_commit' && step?.status !== 'redirect_3d') return null;
     const { sessionId, masterpassPaymentId } = step.commit;
     return JSON.stringify({ SessionId: sessionId, MasterpassPaymentId: masterpassPaymentId }, null, 2);
+  }
+
+  /** The commit values that are not part of the commit body: Paywall's payment ID and codes. */
+  get commitExtras(): Pick<CommitParams, 'paymentId' | 'uniqueCode' | 'merchantUniqueCode'> | null {
+    const step = this.step;
+    if (step?.status !== 'ready_to_commit' && step?.status !== 'redirect_3d') return null;
+    const { paymentId, uniqueCode, merchantUniqueCode } = step.commit;
+    return { paymentId, uniqueCode, merchantUniqueCode };
   }
 
   async copyCommitBody(): Promise<void> {
