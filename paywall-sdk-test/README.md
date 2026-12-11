@@ -231,14 +231,14 @@ Başarısız (banka reddi):
 
 ## SDK dosyasını güncelleme
 
-Test aracı SDK'yı `public/sdk/paywall-jssdk.2.0.0-alpha.0.umd.js` dosyasından yükler (`src/index.html`); tipleri `src/paywall-sdk-v2/index.d.ts` dosyasından alır. SDK'yı yeniden derlediğinizde ikisini de yenileyin. `public-sdk` klasöründeki kopyayı da aynı anda güncelleyin.
+Test aracı SDK'yı `public/sdk/paywall-jssdk.2.0.0.umd.js` dosyasından yükler (`src/index.html`); tipleri `src/paywall-sdk-v2/index.d.ts` dosyasından alır. SDK'yı yeniden derlediğinizde ikisini de yenileyin. `public-sdk` klasöründeki kopyayı da aynı anda güncelleyin.
 
 ```bash
 # SDK reposunda
 npm run build
 
 # Bu reponun kökünde (SDK reposuyla yan yana klonlandıysa)
-N=paywall-jssdk.2.0.0-alpha.0.umd.js
+N=paywall-jssdk.2.0.0.umd.js
 for d in public-sdk paywall-sdk-test/public/sdk; do
   sed "s|//# sourceMappingURL=index.umd.js.map|//# sourceMappingURL=$N.map|" ../PaywallJsSdk/dist/index.umd.js > $d/$N
   cp ../PaywallJsSdk/dist/index.umd.js.map $d/$N.map

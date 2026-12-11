@@ -1,10 +1,10 @@
 # Paywall JavaScript SDK 2.0 — Masterpass
 
-Ödeme sayfanıza Masterpass ile ödeme, kart yönetimi ve ön provizyon eklemek için kullanılan tarayıcı SDK'sı. Bu klasör SDK'nın `<script>` ile kullanılan dosyasını (`paywall-jssdk.2.0.0-alpha.0.umd.js`) ve dokümanını içerir. Talimatlı ödeme (recurring) şimdilik desteklenmez.
+Ödeme sayfanıza Masterpass ile ödeme, kart yönetimi ve ön provizyon eklemek için kullanılan tarayıcı SDK'sı. Bu klasör SDK'nın `<script>` ile kullanılan dosyasını (`paywall-jssdk.2.0.0.umd.js`) ve dokümanını içerir. Talimatlı ödeme (recurring) şimdilik desteklenmez.
 
 2.0'da tutar, taksit ve sipariş kodu tarayıcıdan gelmez. Sunucunuz ödeme anında Paywall'da bir **intent** açar. Tarayıcıdaki SDK yalnızca kartı seçtirir ve doğrulamayı (SMS kodu, 3D) yaptırır. Doğrulama bitince SDK size commit için gereken değerleri verir; parayı sunucunuz bu değerlerle verdiği **commit** emriyle çeker. Tarayıcıyı kurcalayan biri tutarı değiştiremez; siparişiniz yalnızca sunucunuzun aldığı commit cevabıyla onaylanır.
 
-> **Sürüm durumu:** `2.0.0-alpha`. Paywall v2 servisleri (intent, ödeme başlatma ve bildirimi, commit) yayına alınana kadar servis alanları değişebilir. Kesin alanlar [developer.paywall.one](https://developer.paywall.one) servis sayfalarındadır.
+> Paywall servislerinin alan ayrıntıları [developer.paywall.one](https://developer.paywall.one) servis sayfalarındadır.
 
 ## İçindekiler
 
@@ -57,13 +57,13 @@ Masterpass'e ve Paywall'un SDK servislerine giden çağrıları SDK yapar. Kart 
 
 ## Kurulum
 
-Bu klasördeki `paywall-jssdk.2.0.0-alpha.0.umd.js` dosyası SDK'nın tarayıcıda doğrudan kullanılan halidir. Masterpass SDK'sı dosyanın içindedir; ayrıca bir dosya yüklemezsiniz. Dosya sayfaya `window.PaywallSDK` nesnesini ekler.
+Bu klasördeki `paywall-jssdk.2.0.0.umd.js` dosyası SDK'nın tarayıcıda doğrudan kullanılan halidir. Masterpass SDK'sı dosyanın içindedir; ayrıca bir dosya yüklemezsiniz. Dosya sayfaya `window.PaywallSDK` nesnesini ekler.
 
-1. `paywall-jssdk.2.0.0-alpha.0.umd.js` dosyasını indirin ve **kendi sunucunuzdan** yayınlayın. Ödeme sayfasındaki script kart bilgisine erişir; dosyanın sizin kontrolünüzde olması gerekir.
+1. `paywall-jssdk.2.0.0.umd.js` dosyasını indirin ve **kendi sunucunuzdan** yayınlayın. Ödeme sayfasındaki script kart bilgisine erişir; dosyanın sizin kontrolünüzde olması gerekir.
 2. Ödeme sayfanıza ekleyin:
 
 ```html
-<script src="/js/paywall-jssdk.2.0.0-alpha.0.umd.js"></script>
+<script src="/js/paywall-jssdk.2.0.0.umd.js"></script>
 <script type="module">
   const { PaywallSDK } = window;
   const sdk = await PaywallSDK.create({ environment: 'prod', token: tempToken });
@@ -75,11 +75,11 @@ Bu klasördeki `paywall-jssdk.2.0.0-alpha.0.umd.js` dosyası SDK'nın tarayıcı
 - **`integrity` (SRI):** Dosyayı bir CDN'den ya da başka bir alan adından yüklüyorsanız `integrity` ekleyin. Tarayıcı hash tutmazsa script'i çalıştırmaz. Hash'i dosyadan üretin:
 
 ```bash
-openssl dgst -sha384 -binary paywall-jssdk.2.0.0-alpha.0.umd.js | openssl base64 -A
+openssl dgst -sha384 -binary paywall-jssdk.2.0.0.umd.js | openssl base64 -A
 ```
 
 ```html
-<script src="https://cdn.example.com/paywall-jssdk.2.0.0-alpha.0.umd.js"
+<script src="https://cdn.example.com/paywall-jssdk.2.0.0.umd.js"
         integrity="sha384-ÜRETTİĞİNİZ_HASH" crossorigin="anonymous"></script>
 ```
 

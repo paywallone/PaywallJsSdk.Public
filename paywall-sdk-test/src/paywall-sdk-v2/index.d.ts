@@ -1,4 +1,4 @@
-// Copied from @paywallone/js-sdk 2.0.0-alpha.0 dist/index.d.ts; replace together with public/sdk/*.umd.js.
+// Copied from @paywallone/js-sdk 2.0.0 dist/index.d.ts; replace together with public/sdk/*.umd.js.
 /** PRD 4.9 names test and prod; dev is Paywall's internal environment and uses Masterpass test. */
 type Environment = 'dev' | 'test' | 'prod';
 
@@ -215,7 +215,7 @@ declare const PaywallSDK: Readonly<{
 }>;
 
 /** Kept in sync with package.json; a test checks it. */
-declare const SDK_VERSION = "2.0.0-alpha.0";
+declare const SDK_VERSION = "2.0.0";
 
 export { PaywallSDK, PaywallSdkError, SDK_VERSION, create };
 export type { Account, AccountState, AccountStep, AddCardParams, AddedCard, CommitParams, CompletedStep, CreateOptions, Customer, Environment, ErrorOrigin, FailedStep, Language, MasterpassApi, MasterpassCard, NewCard, OtpError, OtpKind, OtpRequiredStep, PayParams, PaymentSource, PaymentStep, PaywallSdkInstance, Product, ReadyToCommitStep, Redirect3dStep, RemoveCardParams };
