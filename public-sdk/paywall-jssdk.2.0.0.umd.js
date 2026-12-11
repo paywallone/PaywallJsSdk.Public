@@ -1797,7 +1797,7 @@
      */
     const PaywallSDK = Object.freeze({ create });
     /** Kept in sync with package.json; a test checks it. */
-    const SDK_VERSION = '2.0.0-alpha.0';
+    const SDK_VERSION = '2.0.0';
 
     exports.PaywallSDK = PaywallSDK;
     exports.PaywallSdkError = PaywallSdkError;
@@ -1805,4 +1805,4 @@
     exports.create = create;
 
 }));
-//# sourceMappingURL=index.umd.js.map
+//# sourceMappingURL=paywall-jssdk.2.0.0.umd.js.map

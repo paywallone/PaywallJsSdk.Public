@@ -4,7 +4,7 @@ declare global {
   interface Window {
     /** 1.x global; the v2 UMD no longer defines it. Kept so the old v1 pages still compile. */
     PaywallJsSdk: PaywallJsSdkType;
-    /** v2 UMD (public/sdk/paywall-jssdk.2.0.0-alpha.0.umd.js). */
+    /** v2 UMD (public/sdk/paywall-jssdk.2.0.0.umd.js). */
     PaywallSDK?: typeof PaywallSdkV2;
   }
 }
