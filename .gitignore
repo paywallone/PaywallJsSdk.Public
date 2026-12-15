@@ -6,3 +6,8 @@ dist/
 *.tmp
 .env
 .env.local
+
+# Docs and specs stay local; READMEs are the exception.
+*.md
+!README.md
+*.spec.*
