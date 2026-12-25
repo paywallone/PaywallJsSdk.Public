@@ -24,7 +24,9 @@ export type MethodKey =
   | 'link'
   | 'addCard'
   | 'removeCard'
-  | 'pay';
+  | 'pay'
+  | 'recurringRegister'
+  | 'recurringRemove';
 
 type Outcome = 'loading' | 'success' | 'waiting' | 'failed';
 
@@ -171,6 +173,12 @@ export class MasterpassV2TestPageComponent implements OnInit, OnDestroy {
   saveCard = false;
   saveAlias = '';
 
+  // Recurring
+  recurringIntentId = '';
+  recurringAlias = '';
+  removeAlias = '';
+  removeTrackingCode = '';
+
   // The flow waiting for the page (a code or a 3D redirect)
   activeMethod: MethodKey | null = null;
   step: Step | null = null;
@@ -228,6 +236,17 @@ export class MasterpassV2TestPageComponent implements OnInit, OnDestroy {
 
   async copyCommitBody(): Promise<void> {
     if (this.commitBody) await navigator.clipboard.writeText(this.commitBody);
+  }
+
+  /** The record register completed with; the backend charges (recurring/payment) and deletes with it. */
+  get masterpassRecurringId(): string | null {
+    const step = this.step;
+    if (this.activeMethod !== 'recurringRegister' || step?.status !== 'completed') return null;
+    return (step.result as { masterpassRecurringId?: string } | undefined)?.masterpassRecurringId ?? null;
+  }
+
+  async copyRecurringId(): Promise<void> {
+    if (this.masterpassRecurringId) await navigator.clipboard.writeText(this.masterpassRecurringId);
   }
 
   get productTotal(): number {
@@ -334,6 +353,24 @@ export class MasterpassV2TestPageComponent implements OnInit, OnDestroy {
     };
     const logged = source.type === 'new' ? { ...params, source: { ...source, card: maskCard(source.card) } } : params;
     return this.startFlow('pay', 'masterpass.pay(...)', logged, () => this.requireSdk().masterpass.pay(params));
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // D) Recurring
+
+  registerRecurring(): Promise<void> {
+    const params = { intentId: this.recurringIntentId.trim(), alias: this.recurringAlias };
+    return this.startFlow('recurringRegister', 'masterpass.recurring.register(...)', params, () =>
+      this.requireSdk().masterpass.recurring.register(params)
+    );
+  }
+
+  removeRecurring(): Promise<void> {
+    // Sent as typed: Masterpass tells the tracking code's letter case apart.
+    const params = { alias: this.removeAlias, trackingCode: this.removeTrackingCode };
+    return this.startFlow('recurringRemove', 'masterpass.recurring.remove(...)', params, () =>
+      this.requireSdk().masterpass.recurring.remove(params)
+    );
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -464,6 +501,8 @@ export class MasterpassV2TestPageComponent implements OnInit, OnDestroy {
     const current = (alias: string) => cards.some((card) => card.alias === alias);
     const fallback = (cards.find((card) => card.isDefault) ?? cards[0])?.alias ?? '';
     if (!current(this.savedAlias)) this.savedAlias = fallback;
+    if (!current(this.recurringAlias)) this.recurringAlias = fallback;
+    if (!current(this.removeAlias)) this.removeAlias = fallback;
   }
 
   private requireSdk(): PaywallSdkInstance {
