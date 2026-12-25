@@ -92,8 +92,8 @@
             en: 'Masterpass operations run only in a browser.',
         },
         MARK_FAILED: {
-            tr: 'Ödeme bildirimi Paywall’a ulaştırılamadı. Lütfen tekrar deneyin.',
-            en: 'The payment notification could not reach Paywall. Please try again.',
+            tr: 'İşlem bildirimi Paywall’a ulaştırılamadı. Lütfen tekrar deneyin.',
+            en: 'The notification could not reach Paywall. Please try again.',
         },
         INVALID_3D_URL: {
             tr: '3D doğrulama adresi geçersiz.',
@@ -175,14 +175,6 @@
             tr: 'Bankaya şu anda ulaşılamıyor. Lütfen tekrar deneyin.',
             en: 'The bank cannot be reached right now. Please try again.',
         },
-        INTENT_EXPIRED: {
-            tr: 'Ödeme süresi doldu. Lütfen ödemeyi yeniden başlatın.',
-            en: 'The payment has expired. Please start the payment again.',
-        },
-        INTENT_CLOSED: {
-            tr: 'Bu ödeme kapandı. Lütfen güncel ödemeyi kullanın.',
-            en: 'This payment was closed. Please use the current one.',
-        },
         INTENT_NOT_FOUND: {
             tr: 'Ödeme bulunamadı. Lütfen ödemeyi yeniden başlatın.',
             en: 'The payment was not found. Please start the payment again.',
@@ -194,6 +186,26 @@
         INTENT_USER_MISMATCH: {
             tr: 'Ödeme bu kullanıcıya ait değil.',
             en: 'This payment does not belong to this user.',
+        },
+        INTENT_TYPE_MISMATCH: {
+            tr: 'Bu intent bu işlem için kullanılamaz.',
+            en: 'This intent cannot be used for this operation.',
+        },
+        FRAUD_REJECTED: {
+            tr: 'Ödeme güvenlik kontrolünden geçmedi.',
+            en: 'The payment did not pass the security check.',
+        },
+        FRAUD_TIMEOUT: {
+            tr: 'Ödemenin güvenlik kontrolü tamamlanamadı. Lütfen tekrar deneyin.',
+            en: 'The security check of the payment could not be completed. Please try again.',
+        },
+        RECURRING_ALREADY_EXISTS: {
+            tr: 'Bu kartla bu talimat zaten verilmiş.',
+            en: 'This recurring order already exists for this card.',
+        },
+        RECURRING_NOT_FOUND: {
+            tr: 'Talimat bulunamadı ya da artık güncellenemiyor.',
+            en: 'The recurring order was not found or can no longer be updated.',
         },
         PAYMENT_IN_PROGRESS: {
             tr: 'Bu sipariş için devam eden bir ödeme var. Lütfen siparişin durumunu kontrol edin.',
@@ -223,14 +235,19 @@
 
     /**
      * Codes for which trying again cannot help: the order is paid or being paid, the intent belongs to
-     * someone else, the merchant setup is wrong, or the session is over (a new temp token is needed).
+     * someone else or is of the other kind, the fraud check rejected the payment, the recurring order
+     * exists or is gone, the merchant setup is wrong, or the session is over (a new temp token is needed).
      * Every other failure is retryable. One intent allows one init, so every retry starts with a new
      * intent from the merchant server.
      */
     const NON_RETRYABLE_CODES = new Set([
         'INTENT_PAID',
         'INTENT_USER_MISMATCH',
+        'INTENT_TYPE_MISMATCH',
         'PAYMENT_IN_PROGRESS',
+        'FRAUD_REJECTED',
+        'RECURRING_ALREADY_EXISTS',
+        'RECURRING_NOT_FOUND',
         'INTEGRATION_ERROR',
         'SESSION_EXPIRED',
     ]);
@@ -335,14 +352,15 @@
      * are written for developers, not for the payer.
      */
     const PAYWALL_ERROR_CODES = new Map([
+        // Not found, used or expired: every attempt needs a new intent.
         ['100', 'INTENT_NOT_FOUND'],
-        ['101', 'INTENT_EXPIRED'],
-        // Cancelled: a newer intent was opened with the same order code.
-        ['102', 'INTENT_CLOSED'],
-        ['103', 'INTENT_PAID'],
-        // One init per intent: every attempt needs a new intent.
-        ['105', 'INTENT_ALREADY_USED'],
-        ['108', 'INTENT_USER_MISMATCH'],
+        // Recurring init: another init took the intent at the same moment.
+        ['102', 'INTENT_ALREADY_USED'],
+        // Payment init: a payment was already opened with the intent.
+        ['104', 'INTENT_ALREADY_USED'],
+        ['107', 'INTENT_USER_MISMATCH'],
+        // A payment intent given to recurring, or a recurring intent to payment.
+        ['108', 'INTENT_TYPE_MISMATCH'],
         ['98', 'PAYMENT_IN_PROGRESS'],
         ['99', 'PAYMENT_IN_PROGRESS'],
         ['66', 'INTEGRATION_ERROR'],
@@ -546,6 +564,8 @@
         return run;
     }
     let currentRequest = null;
+    /** sdkVersion the vendored bundle puts in every body (src/assets/masterpass). */
+    const VENDOR_SDK_VERSION = '1.0.4';
     function never() {
         return new Promise(() => undefined);
     }
@@ -648,6 +668,55 @@
                     fail(sdkError('UNEXPECTED_ERROR', this.language, 'SDK', error));
                 }
             }));
+        }
+        /**
+         * Sends a body to a Masterpass service unchanged, the way the vendored SDK would send it. For
+         * RecurringOrder, whose vendored function keeps only the fields on its list and drops expireDate.
+         * Shares the queue with call(), so it never overlaps a vendored call.
+         */
+        send(path, body, options) {
+            return exclusive(async () => {
+                const controller = new AbortController();
+                const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+                let response;
+                let answer;
+                try {
+                    response = await fetch(this.endpoint + path, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            Accept: 'application/json',
+                            'x-channel': 'SYS',
+                            'x-source-channel': 'Web',
+                            'x-language': this.language === 'en' ? 'en-US' : 'tr-TR',
+                            Authorization: `Bearer ${options.token}`,
+                        },
+                        body: JSON.stringify({ ...body, sdkVersion: VENDOR_SDK_VERSION, sourceChannel: 'Web' }),
+                        signal: controller.signal,
+                    });
+                    answer = (await response.json());
+                }
+                catch (error) {
+                    if (controller.signal.aborted)
+                        throw sdkError('TIMEOUT', this.language);
+                    if (error instanceof SyntaxError)
+                        throw sdkError('INVALID_RESPONSE', this.language, 'MASTERPASS');
+                    throw sdkError('NETWORK_ERROR', this.language);
+                }
+                finally {
+                    clearTimeout(timer);
+                }
+                // The same answers vendorFetch refuses are refused here.
+                if (!answer || typeof answer !== 'object' || (response.ok && answer.statusCode === 202 && !answer.result)) {
+                    throw sdkError('INVALID_RESPONSE', this.language, 'MASTERPASS');
+                }
+                // As the vendored REST layer: a 202 carries the next verification in content-location and result.token.
+                const flow = response.ok && answer.statusCode === 202
+                    ? { uri: response.headers.get('content-location') ?? '', token: answer.result?.token ?? '' }
+                    : { uri: '', token: '' };
+                const readable = response.ok || answer.exception ? answer : { ...answer, exception: { code: 'MASTERPASS_ERROR' } };
+                return toOutcome(answer.statusCode ?? response.status, readable, flow);
+            });
         }
     }
     function setFlow(flow, snapshot) {
@@ -838,7 +907,12 @@
             'BANK_DOES_NOT_SUPPORT_3D',
             'CARD_DOES_NOT_3DS_ENROLLED',
             'BANK_IS_BLOCKED',
+            'RECURRING_PAYMENTS_NOT_SUPPORTED_BY_ISSUER',
         ],
+        // Paywall's delete does not reach Masterpass: the old order must be removed with recurring.remove first.
+        RECURRING_ALREADY_EXISTS: ['RECURRING_PAYMENT_ORDER_ALREADY_EXISTS'],
+        // recurring.remove takes these as done; elsewhere they mean the order is gone.
+        RECURRING_NOT_FOUND: ['RECURRING_PAYMENT_ORDER_NOT_FOUND', 'RECURRING_ORDER_NOT_FOUND'],
         // OTP_IS_NOT_VALID reaches here only outside a submit; a wrong code during submit is lastError INVALID_CODE.
         VERIFICATION_FAILED: ['PAYMENT_IS_NOT_VERIFIED', 'ERR_3D_AUTHENTICATION', 'INVALID_RTA', 'OTP_IS_NOT_VALID'],
         CODE_LOCKED: ['TOKEN_ALREADY_USED'],
@@ -859,7 +933,7 @@
     /**
      * Turns Masterpass answers into steps (PRD 4.9, R13) and drives verification: submit, resend,
      * chained verifications. What happens when verification finishes is up to each operation
-     * (FlowHandlers); everything else is the same for pay, link and addCard.
+     * (FlowHandlers); everything else is the same for pay, link, addCard and recurring.
      */
     /** Masterpass accepts three resends per verification; the fourth is refused for good (PRD 4.9). */
     const MAX_RESENDS = 3;
@@ -886,8 +960,10 @@
         const { ctx, handlers } = flow;
         if (outcome.ok) {
             const code = outcome.responseCode;
-            if (code === '0000')
+            // RecurringOrder/verify answers a correct code with isVerified instead of a response code.
+            if (code === '0000' || (code === undefined && outcome.result?.isVerified === true)) {
                 return handlers.verified(outcome, via);
+            }
             const kind = code === undefined ? undefined : OTP_KINDS.get(code);
             if (kind) {
                 // Without the verify address there is no way to submit the code.
@@ -1275,14 +1351,16 @@
      * Every Paywall service the SDK calls, with its request and response shape.
      *
      * verify is the 1.x service, unchanged. Payment init and mark follow the backend's contracts
-     * (2026-11-30); what the contracts leave open is marked TODO(backend). Recurring payments (PRD 4.8)
-     * are not supported for now.
+     * (2026-11-30); what the contracts leave open is marked TODO(backend). Recurring init and mark follow
+     * the backend's recurring document (2026-12-24).
      */
     const PATHS = {
         verify: '/api/paywall/temptoken/sdk/verify',
         paymentInit: '/api/paywall/masterpass/v2/by/sdk/payment/init',
         // The backend serves mark without v2 in the path.
         paymentMark: '/api/paywall/masterpass/by/sdk/payment/mark',
+        recurringInit: '/api/paywall/masterpass/v2/by/sdk/recurring/init',
+        recurringMark: '/api/paywall/masterpass/v2/by/sdk/recurring/mark',
     };
     async function verifyTempToken(http, tempToken, language) {
         const envelope = await http.send({
@@ -1300,8 +1378,16 @@
     const MarkStatus = { Started: 1, Unsuccessful: 2, Verified: 3 };
     /** ChannelId of the web SDK (1 Web, 2 Android, 3 iOS). */
     const WEB_CHANNEL_ID = 1;
-    /** In init, 4 means the order code was already used that day (MerchantUniqueCodeAlreadyExist). */
-    const INIT_ERROR_CODES = new Map([...PAYWALL_ERROR_CODES, ['4', 'INTENT_PAID']]);
+    /**
+     * In init, 4 means the order code was already used that day (MerchantUniqueCodeAlreadyExist). Init
+     * also runs the fraud check: 89 is a rejection, 96 a timeout that blocked the payment.
+     */
+    const INIT_ERROR_CODES = new Map([
+        ...PAYWALL_ERROR_CODES,
+        ['4', 'INTENT_PAID'],
+        ['89', 'FRAUD_REJECTED'],
+        ['96', 'FRAUD_TIMEOUT'],
+    ]);
     async function initPayment(http, auth, request, language) {
         const envelope = await http.send({
             method: 'POST',
@@ -1348,6 +1434,52 @@
         }
         const envelope = await http.send({ method: 'POST', path: PATHS.paymentMark, headers: auth, body });
         bodyOrThrow(envelope, language, { allowEmptyBody: true });
+    }
+    /** Recurring codes; 109 is also mark's answer for a record that is not Started or older than an hour. */
+    const RECURRING_ERROR_CODES = new Map([
+        ...PAYWALL_ERROR_CODES,
+        ['109', 'RECURRING_NOT_FOUND'],
+        ['114', 'INTEGRATION_ERROR'],
+        ['115', 'INVALID_CARD_ALIAS'],
+        // A Successful order with the same tracking code, phone and card, even an expired one.
+        ['117', 'RECURRING_ALREADY_EXISTS'],
+    ]);
+    async function initRecurring(http, auth, request, language) {
+        const envelope = await http.send({
+            method: 'POST',
+            path: PATHS.recurringInit,
+            headers: auth,
+            body: request,
+        });
+        const body = bodyOrThrow(envelope, language, { codes: RECURRING_ERROR_CODES });
+        const masterpass = body.Masterpass;
+        const requestBody = masterpass?.MasterpassRequestBody;
+        const masterpassToken = stripBearer(masterpass?.MasterpassToken);
+        const masterpassRecurringId = text$1(masterpass?.MasterpassRecurringId);
+        if (!requestBody || typeof requestBody !== 'object' || !masterpassToken || !masterpassRecurringId) {
+            throw sdkError('INVALID_RESPONSE', language, 'PAYWALL');
+        }
+        return {
+            sessionId: body.Session?.SessionRenewed === true ? body.Session.SessionId : undefined,
+            masterpassRecurringId,
+            requestBody,
+            masterpassToken,
+        };
+    }
+    // ---------------------------------------------------------------------------------------------
+    // recurring mark
+    /** What the SDK reports; Paywall decides the record's status (1 Started, 4 Cancelled are its own). */
+    const RecurringStatus = { Successful: 2, Unsuccessful: 3 };
+    async function markRecurring(http, auth, request, language) {
+        const body = { ...request };
+        for (const field of ['ErrorCode', 'ErrorMessage', 'Response']) {
+            const value = body[field];
+            const limit = MARK_LIMITS[field];
+            if (value !== undefined && value.length > limit)
+                body[field] = value.slice(0, limit);
+        }
+        const envelope = await http.send({ method: 'POST', path: PATHS.recurringMark, headers: auth, body });
+        bodyOrThrow(envelope, language, { allowEmptyBody: true, codes: RECURRING_ERROR_CODES });
     }
     // ---------------------------------------------------------------------------------------------
     function bodyOrThrow(envelope, language, options = {}) {
@@ -1603,11 +1735,24 @@
         if (ctx.session.hasCardAlias(alias))
             throw sdkError('CARD_ALIAS_IN_USE', ctx.language);
     }
-    /**
-     * Paywall needs a saved card's BIN and mask. They come from the card list getAccount read; when the
-     * page has not read it (or the card was added since), it is read once here.
-     */
     async function savedCardChoice(ctx, alias, customerName) {
+        const { cardBin, cardMasked } = await savedCardDigits(ctx, alias);
+        return {
+            card: {
+                IsSavedCard: true,
+                CardBin: cardBin,
+                CardMasked: cardMasked,
+                // TODO(backend): Masterpass's card list has no holder name; the customer's name, else the alias (1.x).
+                OwnerName: customerName ?? alias,
+            },
+            payload: { service: 'payment', alias },
+        };
+    }
+    /**
+     * Paywall needs a saved card's BIN and mask (pay and recurring). They come from the card list
+     * getAccount read; when the page has not read it (or the card was added since), it is read once here.
+     */
+    async function savedCardDigits(ctx, alias) {
         let card = ctx.session.savedCard(alias);
         if (!card) {
             await getAccount(ctx);
@@ -1627,16 +1772,7 @@
         const lastDigits = /\d{2,4}$/.exec(masked)?.[0];
         if (!firstSix || !lastDigits)
             throw sdkError('INVALID_RESPONSE', ctx.language, 'MASTERPASS');
-        return {
-            card: {
-                IsSavedCard: true,
-                CardBin: binDigits,
-                CardMasked: maskCard(firstSix, lastDigits),
-                // TODO(backend): Masterpass's card list has no holder name; the customer's name, else the alias (1.x).
-                OwnerName: customerName ?? alias,
-            },
-            payload: { service: 'payment', alias },
-        };
+        return { cardBin: binDigits, cardMasked: maskCard(firstSix, lastDigits) };
     }
     /**
      * PRD 4.4 mark table. An attempt's marks go out one after another, each after the previous one's
@@ -1744,6 +1880,89 @@
         }
     }
 
+    const RECURRING_ORDER_PATH = '/account/api/RecurringOrder';
+    /** Delete answers that mean the order is not at Masterpass, which is what remove is for. */
+    const ORDER_GONE = new Set(['RECURRING_PAYMENT_ORDER_NOT_FOUND', 'RECURRING_ORDER_NOT_FOUND']);
+    /**
+     * Recurring init opens the record from the intent and gives the RecurringOrder body; the SDK sends it
+     * to Masterpass as it is, runs the bank's code and reports the result with mark.
+     */
+    function registerRecurring(ctx, params) {
+        return runFlow(ctx, async () => {
+            const intentId = typeof params?.intentId === 'string' ? params.intentId.trim() : '';
+            if (!intentId)
+                throw sdkError('INVALID_PARAMETER', ctx.language);
+            const alias = checkAlias(params.alias, ctx.language);
+            ctx.session.assertActive('payment');
+            const { cardMasked } = await savedCardDigits(ctx, alias);
+            const init = await initRecurring(ctx.paywall, ctx.session.paywallAuth, { SessionId: ctx.session.sessionId, MasterpassIntentId: intentId, CardAlias: alias, CardMasked: cardMasked }, ctx.language);
+            if (init.sessionId)
+                ctx.session.sessionId = init.sessionId;
+            // Masterpass asks for the bank's code here; 3D is not part of a recurring order.
+            const flow = {
+                ctx,
+                token: init.masterpassToken,
+                attemptToken: true,
+                handlers: recurringHandlers(ctx, init.masterpassRecurringId),
+            };
+            return callMasterpass(flow, null, () => ctx.gateway.send(RECURRING_ORDER_PATH, init.requestBody, { token: init.masterpassToken }));
+        });
+    }
+    /** Mark carries only the outcome: Successful when the code is verified, Unsuccessful on any failure. */
+    function recurringHandlers(ctx, masterpassRecurringId) {
+        const send = (outcome, request) => () => markRecurring(ctx.paywall, ctx.session.paywallAuth, { MasterpassRecurringId: masterpassRecurringId, ...request, ...(outcome?.raw && { Response: outcome.raw }) }, ctx.language);
+        return {
+            async verified(outcome) {
+                // completed only after Paywall confirms: a record left Started can be neither charged nor deleted.
+                await notifyPaywall(send(outcome, { Status: RecurringStatus.Successful }), ctx.language);
+                return completed({ masterpassRecurringId });
+            },
+            async rejected(error, outcome) {
+                // The failure report does not hold the step back.
+                const reported = reportedError(error);
+                send(outcome, {
+                    Status: RecurringStatus.Unsuccessful,
+                    ErrorCode: reported.code,
+                    ErrorMessage: reported.message,
+                })().catch(() => undefined);
+            },
+        };
+    }
+    /**
+     * Masterpass deletes a recurring order only through its SDK. Paywall is not told: the merchant
+     * server deletes Paywall's record with recurring/delete.
+     */
+    function removeRecurring(ctx, params) {
+        return runFlow(ctx, async () => {
+            const alias = checkAlias(params?.alias, ctx.language);
+            // Sent as given: Masterpass's productId tells letter case apart.
+            const trackingCode = typeof params?.trackingCode === 'string' ? params.trackingCode : '';
+            if (!trackingCode.trim())
+                throw sdkError('INVALID_PARAMETER', ctx.language);
+            ctx.session.assertActive('account');
+            const flow = {
+                ctx,
+                token: ctx.session.masterpassToken,
+                handlers: { verified: async () => completed(undefined) },
+            };
+            const outcome = await ctx.gateway.call((sdk) => sdk.accountService.recurringOrderDelete, {
+                accountKey: ctx.session.userPhone,
+                cardAlias: alias,
+                productId: trackingCode,
+                requestReferenceNumber: requestReferenceNumber(),
+            }, { token: flow.token });
+            if (!outcome.ok) {
+                if (ORDER_GONE.has(outcome.errorCode ?? ''))
+                    return completed(undefined);
+                return failed(masterpassError(outcome, ctx));
+            }
+            // A code Masterpass asks for before deleting goes through the usual verification.
+            if (outcome.responseCode !== undefined && outcome.responseCode !== '0000')
+                return continueFlow(flow, outcome, null);
+            return completed(undefined);
+        });
+    }
+
     function createMasterpassApi(ctx) {
         /** Data functions throw, and only PaywallSdkError (PRD R11). */
         const data = async (read) => {
@@ -1760,6 +1979,10 @@
             addCard: (params) => addCard(ctx, params),
             removeCard: (params) => removeCard(ctx, params),
             pay: (params) => pay(ctx, params),
+            recurring: Object.freeze({
+                register: (params) => registerRecurring(ctx, params),
+                remove: (params) => removeRecurring(ctx, params),
+            }),
         });
     }
 
@@ -1797,7 +2020,7 @@
      */
     const PaywallSDK = Object.freeze({ create });
     /** Kept in sync with package.json; a test checks it. */
-    const SDK_VERSION = '2.0.0';
+    const SDK_VERSION = '2.1.0';
 
     exports.PaywallSDK = PaywallSDK;
     exports.PaywallSdkError = PaywallSdkError;
@@ -1805,4 +2028,4 @@
     exports.create = create;
 
 }));
-//# sourceMappingURL=paywall-jssdk.2.0.0.umd.js.map
+//# sourceMappingURL=paywall-jssdk.2.1.0.umd.js.map

@@ -216,6 +216,64 @@
           <ng-container *ngTemplateOutlet="io; context: { $implicit: 'pay' }"></ng-container>
         </div>
       </section>
+      <!-- ========== D) Recurring ========== -->
+      <section class="panel block-d" [class.locked]="!sdk">
+        <h2>D) Talimatlı ödeme</h2>
+        <p class="hint">Talimat intent'ini, çekimi (<code>recurring/payment</code>), listeyi ve Paywall'daki silmeyi backend yapar. SDK talimatı verir ve Masterpass'ten siler.</p>
+
+        <div class="method">
+          <div class="method-head">
+            <code class="signature">masterpass.recurring.register({{ '{' }} intentId, alias {{ '}' }})</code>
+            <p>Kayıtlı kartla talimat verir. Banka kodu ister; kod penceresi açılır. Son adım <b>completed</b>:
+              <b>masterpassRecurringId</b> döner, para çekilmez.</p>
+          </div>
+          <div class="form-group">
+            <label>Talimat intent ID</label>
+            <input class="form-control mono" [(ngModel)]="recurringIntentId" placeholder="Backend'in POST /api/paywall/masterpass/v2/recurring/intent cevabındaki Body.MasterpassIntentId" />
+          </div>
+          <div class="form-group">
+            <label>Kayıtlı kart</label>
+            <select class="form-control" [(ngModel)]="recurringAlias" [disabled]="!cards.length">
+              <option value="" disabled>{{ cards.length ? 'Kart seçin' : 'Önce getAccount ile kartları okuyun' }}</option>
+              <option *ngFor="let card of cards" [value]="card.alias">{{ cardLabel(card) }}</option>
+            </select>
+          </div>
+          <div class="action-group">
+            <button class="btn" (click)="registerRecurring()" [disabled]="busy || !sdk || !recurringIntentId.trim() || !recurringAlias">recurring.register</button>
+            <ng-container *ngTemplateOutlet="badge; context: { $implicit: 'recurringRegister' }"></ng-container>
+          </div>
+          <div class="next-step" *ngIf="activeMethod === 'recurringRegister' && step">
+            <ng-container *ngTemplateOutlet="stepActions"></ng-container>
+          </div>
+          <ng-container *ngTemplateOutlet="io; context: { $implicit: 'recurringRegister' }"></ng-container>
+        </div>
+
+        <div class="method">
+          <div class="method-head">
+            <code class="signature">masterpass.recurring.remove({{ '{' }} alias, trackingCode {{ '}' }})</code>
+            <p>Talimatı yalnız Masterpass'ten siler; Paywall'daki kaydı backend <code>DELETE /api/paywall/masterpass/v2/recurring/delete</code> ile siler.
+              Talimat Masterpass'te yoksa da <b>completed</b> döner.</p>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Kart</label>
+              <select class="form-control" [(ngModel)]="removeAlias" [disabled]="!cards.length">
+                <option value="" disabled>{{ cards.length ? 'Kart seçin' : 'Önce getAccount ile kartları okuyun' }}</option>
+                <option *ngFor="let card of cards" [value]="card.alias">{{ cardLabel(card) }}</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>trackingCode <small>intent'teki yazılışıyla, büyük/küçük harf önemli</small></label>
+              <input class="form-control mono" [(ngModel)]="removeTrackingCode" placeholder="Talimat intent'indeki PaymentDetail.TrackingCode" />
+            </div>
+          </div>
+          <div class="action-group">
+            <button class="btn btn-danger" (click)="removeRecurring()" [disabled]="busy || !sdk || !removeAlias || !removeTrackingCode.trim()">recurring.remove</button>
+            <ng-container *ngTemplateOutlet="badge; context: { $implicit: 'recurringRemove' }"></ng-container>
+          </div>
+          <ng-container *ngTemplateOutlet="io; context: { $implicit: 'recurringRemove' }"></ng-container>
+        </div>
+      </section>
     </div>
 
     <!-- ========== Side: current step + log ========== -->
@@ -342,6 +400,13 @@
       </div>
     </ng-container>
     <p class="ok-text" *ngIf="step?.status === 'completed'">İşlem tamamlandı.</p>
+    <ng-container *ngIf="masterpassRecurringId">
+      <span class="io-label">masterpassRecurringId · backend çekimi POST /api/paywall/masterpass/v2/recurring/payment ile bununla yapar</span>
+      <pre>{{ masterpassRecurringId }}</pre>
+      <div class="action-group">
+        <button class="btn btn-secondary btn-sm" (click)="copyRecurringId()">Kopyala</button>
+      </div>
+    </ng-container>
   </ng-template>
 
   <!-- Card number, expiry, CVV and holder name; shared by addCard and pay -->

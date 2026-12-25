@@ -131,6 +131,17 @@ Gövdenin altında adımın `paymentId`, `uniqueCode` ve `merchantUniqueCode` de
 
 3D'de sayfa bankaya gidince kaybolur; commit gövdesini **yönlendirmeden önce** kopyalayın. Bankadan dönüşte sayfanın üstünde "3D'den dönüldü" bandı görünür; commit'i kopyaladığınız gövdeyle yapın.
 
+### 7. Talimatlı ödeme (isteğe bağlı)
+
+Backend'den talimat intent'i açın:
+
+`POST /api/paywall/masterpass/v2/recurring/intent` — Private anahtar. `SessionId` temp token cevabındaki `Body.Masterpass.SessionId`'dir; `UserPhone` temp token'daki telefonla aynı olmalıdır. `PaymentDetail` içinde `MaxAmount`, `MerchantUniqueCode`, `TrackingCode` (en fazla 32 karakter, her talimatta farklı), `CurrencyId` ve `MasterpassExpireDateTime` gönderilir.
+
+**D) Talimatlı ödeme** bölümünde:
+
+- **recurring.register:** Cevaptaki `Body.MasterpassIntentId`'yi **Talimat intent ID** alanına yapıştırın, kayıtlı kartı seçip basın. Banka kodu istenir. Adım `completed` olunca **Bekleyen adım** panelinde `masterpassRecurringId` görünür; backend çekimi bununla `POST /api/paywall/masterpass/v2/recurring/payment` servisinden yapar.
+- **recurring.remove:** Kartı seçin, talimatın `TrackingCode`'unu intent'teki yazılışıyla girin. Talimat yalnız Masterpass'ten silinir; Paywall'daki kaydı backend `DELETE /api/paywall/masterpass/v2/recurring/delete` ile siler. Masterpass'ten silinmeyen talimat aynı takip kodu ve kartla yeniden verilemez.
+
 ## Ekran
 
 | Bölüm | Ne var |
@@ -139,7 +150,8 @@ Gövdenin altında adımın `paymentId`, `uniqueCode` ve `merchantUniqueCode` de
 | A) SDK'yı başlat | `PaywallSDK.create`, Sıfırla |
 | B) Hesap ve kartlar | `getAccount`, kart tablosu, `link`, `addCard`, `removeCard` |
 | C) Ödeme | Intent ID, kart seçimi, dönüş adresleri, ürünler, müşteri, `pay` |
-| Bekleyen adım (sağ) | Bekleyen kod ya da 3D, commit gövdesi |
+| D) Talimatlı ödeme | Talimat intent ID, kart seçimi, `recurring.register`; kart ve takip kodu ile `recurring.remove` |
+| Bekleyen adım (sağ) | Bekleyen kod ya da 3D, commit gövdesi, talimatın `masterpassRecurringId`'si |
 | Log (sağ) | Bütün çağrılar sırayla; her biri açılınca istek, cevap ve HTTP istekleri |
 
 Her metodun altında **İstek / cevap** alanı vardır. Bir akışın sonraki çağrıları (`step.submit`, `step.resend`) da başlatan metodun altına eklenir; en yenisi üstte durur. Her çağrıda:
@@ -231,14 +243,14 @@ Başarısız (banka reddi):
 
 ## SDK dosyasını güncelleme
 
-Test aracı SDK'yı `public/sdk/paywall-jssdk.2.0.0.umd.js` dosyasından yükler (`src/index.html`); tipleri `src/paywall-sdk-v2/index.d.ts` dosyasından alır. SDK'yı yeniden derlediğinizde ikisini de yenileyin. `public-sdk` klasöründeki kopyayı da aynı anda güncelleyin.
+Test aracı SDK'yı `public/sdk/paywall-jssdk.2.1.0.umd.js` dosyasından yükler (`src/index.html`); tipleri `src/paywall-sdk-v2/index.d.ts` dosyasından alır. SDK'yı yeniden derlediğinizde ikisini de yenileyin. `public-sdk` klasöründeki kopyayı da aynı anda güncelleyin.
 
 ```bash
 # SDK reposunda
 npm run build
 
 # Bu reponun kökünde (SDK reposuyla yan yana klonlandıysa)
-N=paywall-jssdk.2.0.0.umd.js
+N=paywall-jssdk.2.1.0.umd.js
 for d in public-sdk paywall-sdk-test/public/sdk; do
   sed "s|//# sourceMappingURL=index.umd.js.map|//# sourceMappingURL=$N.map|" ../PaywallJsSdk/dist/index.umd.js > $d/$N
   cp ../PaywallJsSdk/dist/index.umd.js.map $d/$N.map

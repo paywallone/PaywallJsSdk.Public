@@ -1,18 +1,18 @@
 # Paywall JavaScript SDK
 
-Paywall JavaScript SDK'nın üye işyerlerine dağıtılan dosyası, dokümanı ve test aracı. SDK, ödeme sayfanıza Masterpass ile ödeme, kart yönetimi ve ön provizyon eklemek için kullanılan tarayıcı SDK'sıdır.
+Paywall JavaScript SDK'nın üye işyerlerine dağıtılan dosyası, dokümanı ve test aracı. SDK, ödeme sayfanıza Masterpass ile ödeme, kart yönetimi, ön provizyon ve talimatlı ödeme (recurring) eklemek için kullanılan tarayıcı SDK'sıdır.
 
-**Sürüm:** `2.0.0`
+**Sürüm:** `2.1.0`
 
 | Klasör | İçerik |
 |---|---|
-| [`public-sdk/`](public-sdk/) | SDK'nın sayfaya `<script>` ile eklenen dosyası (`paywall-jssdk.2.0.0.umd.js`) ve source map'i. Bu dosyayı kendi sunucunuzdan yayınlarsınız; ayrıntılar aşağıdaki [Kurulum](#kurulum) bölümünde. 1.x'in son sürümü (`paywall-jssdk.1.0.11.umd.js`) de aynı klasördedir |
+| [`public-sdk/`](public-sdk/) | SDK'nın sayfaya `<script>` ile eklenen dosyası (`paywall-jssdk.2.1.0.umd.js`) ve source map'i. Bu dosyayı kendi sunucunuzdan yayınlarsınız; ayrıntılar aşağıdaki [Kurulum](#kurulum) bölümünde. 1.x'in son sürümü (`paywall-jssdk.1.0.11.umd.js`) de aynı klasördedir |
 | [`paywall-sdk-test/`](paywall-sdk-test/) | SDK'yı gerçek Paywall ve Masterpass test ortamlarında denemek için Angular test aracı. Her çağrıda verilen parametreleri, SDK'nın döndüğü adımı ve SDK'nın attığı HTTP isteklerini gösterir. Kurulum ve kullanım: [`paywall-sdk-test/README.md`](paywall-sdk-test/README.md) |
 
 ## Hızlı başlangıç
 
 ```html
-<script src="/js/paywall-jssdk.2.0.0.umd.js"></script>
+<script src="/js/paywall-jssdk.2.1.0.umd.js"></script>
 <script type="module">
   const sdk = await window.PaywallSDK.create({ environment: 'prod', token: tempToken });
   const account = await sdk.masterpass.getAccount();
@@ -35,7 +35,7 @@ Bu sayfanın geri kalanı SDK'nın tam dokümanıdır.
 
 # Paywall JavaScript SDK 2.0 — Masterpass
 
-Ödeme sayfanıza Masterpass ile ödeme, kart yönetimi ve ön provizyon eklemek için kullanılan tarayıcı SDK'sı. SDK'nın `<script>` ile kullanılan dosyası (`paywall-jssdk.2.0.0.umd.js`) `public-sdk/` klasöründedir. Talimatlı ödeme (recurring) şimdilik desteklenmez.
+Ödeme sayfanıza Masterpass ile ödeme, kart yönetimi, ön provizyon ve talimatlı ödeme (recurring) eklemek için kullanılan tarayıcı SDK'sı. SDK'nın `<script>` ile kullanılan dosyası (`paywall-jssdk.2.1.0.umd.js`) `public-sdk/` klasöründedir.
 
 2.0'da tutar, taksit ve sipariş kodu tarayıcıdan gelmez. Sunucunuz ödeme anında Paywall'da bir **intent** açar. Tarayıcıdaki SDK yalnızca kartı seçtirir ve doğrulamayı (SMS kodu, 3D) yaptırır. Doğrulama bitince SDK size commit için gereken değerleri verir; parayı sunucunuz bu değerlerle verdiği **commit** emriyle çeker. Tarayıcıyı kurcalayan biri tutarı değiştiremez; siparişiniz yalnızca sunucunuzun aldığı commit cevabıyla onaylanır.
 
@@ -55,6 +55,7 @@ Bu sayfanın geri kalanı SDK'nın tam dokümanıdır.
 - [Hesap ve kart işlemleri](#hesap-ve-kart-işlemleri)
 - [Yeni kartı kaydederek ödeme](#yeni-kartı-kaydederek-ödeme)
 - [Ön provizyonlu ödeme](#ön-provizyonlu-ödeme)
+- [Talimatlı ödeme](#talimatlı-ödeme)
 - [API referansı](#api-referansı)
 - [Hatalar](#hatalar)
 - [Hata ve kenar durumları](#hata-ve-kenar-durumları)
@@ -92,13 +93,13 @@ Masterpass'e ve Paywall'un SDK servislerine giden çağrıları SDK yapar. Kart 
 
 ## Kurulum
 
-`public-sdk/` klasöründeki `paywall-jssdk.2.0.0.umd.js` dosyası SDK'nın tarayıcıda doğrudan kullanılan halidir. Masterpass SDK'sı dosyanın içindedir; ayrıca bir dosya yüklemezsiniz. Dosya sayfaya `window.PaywallSDK` nesnesini ekler.
+`public-sdk/` klasöründeki `paywall-jssdk.2.1.0.umd.js` dosyası SDK'nın tarayıcıda doğrudan kullanılan halidir. Masterpass SDK'sı dosyanın içindedir; ayrıca bir dosya yüklemezsiniz. Dosya sayfaya `window.PaywallSDK` nesnesini ekler.
 
-1. `paywall-jssdk.2.0.0.umd.js` dosyasını indirin ve **kendi sunucunuzdan** yayınlayın. Ödeme sayfasındaki script kart bilgisine erişir; dosyanın sizin kontrolünüzde olması gerekir.
+1. `paywall-jssdk.2.1.0.umd.js` dosyasını indirin ve **kendi sunucunuzdan** yayınlayın. Ödeme sayfasındaki script kart bilgisine erişir; dosyanın sizin kontrolünüzde olması gerekir.
 2. Ödeme sayfanıza ekleyin:
 
 ```html
-<script src="/js/paywall-jssdk.2.0.0.umd.js"></script>
+<script src="/js/paywall-jssdk.2.1.0.umd.js"></script>
 <script type="module">
   const { PaywallSDK } = window;
   const sdk = await PaywallSDK.create({ environment: 'prod', token: tempToken });
@@ -110,11 +111,11 @@ Masterpass'e ve Paywall'un SDK servislerine giden çağrıları SDK yapar. Kart 
 - **`integrity` (SRI):** Dosyayı bir CDN'den ya da başka bir alan adından yüklüyorsanız `integrity` ekleyin. Tarayıcı hash tutmazsa script'i çalıştırmaz. Hash'i dosyadan üretin:
 
 ```bash
-openssl dgst -sha384 -binary paywall-jssdk.2.0.0.umd.js | openssl base64 -A
+openssl dgst -sha384 -binary paywall-jssdk.2.1.0.umd.js | openssl base64 -A
 ```
 
 ```html
-<script src="https://cdn.example.com/paywall-jssdk.2.0.0.umd.js"
+<script src="https://cdn.example.com/paywall-jssdk.2.1.0.umd.js"
         integrity="sha384-ÜRETTİĞİNİZ_HASH" crossorigin="anonymous"></script>
 ```
 
@@ -182,12 +183,16 @@ Sayfa açılırken sunucunuz Paywall'dan bir temp token alır. Bu, 1.x'teki serv
   "Result": true,
   "Body": {
     "Token": "eyJhbGciOi...",
-    "ExpiryDateTime": "2026-11-06T19:00:00"
+    "ExpiryDateTime": "2026-11-06T19:00:00",
+    "Masterpass": {
+      "SessionId": "e90d151a-3174-453d-8c77-90429fbf5621"
+    }
   }
 }
 ```
 
 - `Body.Token`'ı sayfaya verin. Başka bir alanı sayfaya taşımanız gerekmez; SDK oturum bilgisini bu token ile kendisi okur.
+- `Body.Masterpass.SessionId`'yi sunucunuzda saklayın. Ödeme ve talimat intent'leri bu oturumla açılır ([Adım 3](#adım-3-intent-açın-sunucu)).
 - `UserPhone`, ödeyicinin Masterpass hesabını bulmak için kullanılır. `UserId` ve `UserPhone` SDK fonksiyonlarına parametre olarak verilmez; her zaman bu oturumdan okunur.
 - `Force3D: true` gönderirseniz bu oturumdaki bütün ödemeler 3D ile doğrulanır. Ödeme bazında değiştirilemez.
 - `IncludeMasterpassSession: true` zorunludur. Masterpass oturumu olmayan token ile SDK başlamaz (`MASTERPASS_SESSION_MISSING`).
@@ -237,6 +242,7 @@ const account = await sdk.masterpass.getAccount();
 
 ```json
 {
+  "SessionId": "e90d151a-3174-453d-8c77-90429fbf5621",
   "HalfPayment": false,
   "PaymentDetail": {
     "Amount": 1000.0,
@@ -251,12 +257,13 @@ const account = await sdk.masterpass.getAccount();
 
 | Alan | Zorunlu | Anlamı |
 |---|---|---|
+| `SessionId` | Evet | Temp token cevabındaki `Body.Masterpass.SessionId` ([Adım 1](#adım-1-temp-token-alın-sunucu)) |
 | `PaymentDetail.Amount` | Evet | Çekilecek tutar, sıfırdan büyük |
 | `PaymentDetail.MerchantUniqueCode` | Evet | Sipariş kodu, en fazla 250 karakter. Sorgulama, iptal, iade ve provizyon işlemleri sonradan bu kodla yapılır |
 | `PaymentDetail.TrackingCode` | Hayır | Takip kodu, en fazla 250 karakter |
 | `PaymentDetail.CurrencyId`, `Installment` | Evet | Para birimi ve taksit sayısı |
 | `HalfPayment` | Hayır | `true` ise ödeme ön provizyon olarak alınır; bu durumda `Installment` 1 olmalıdır. Varsayılan `false` |
-| `UserPhone` | Evet | Ödeyicinin telefonu, en fazla 15 karakter. Temp token alırken verdiğiniz `MasterpassSession.UserPhone` ile aynı olmalıdır |
+| `UserPhone` | Evet | Ödeyicinin telefonu, en fazla 15 karakter. Temp token alırken verdiğiniz `MasterpassSession.UserPhone` ile aynı olmalıdır; değilse `pay` `INTENT_USER_MISMATCH` ile `failed` döner |
 
 **Cevap:**
 
@@ -291,6 +298,7 @@ app.post('/orders/:id/intent', async (req, res) => {
   const order = await orders.get(req.params.id);
   const installment = allowedInstallment(order, req.body.installment); // taksiti sunucuda doğrulayın
   const r = await paywall.post('/api/paywall/masterpass/v2/intent', {
+    SessionId: req.session.masterpassSessionId, // temp token alırken saklanan Body.Masterpass.SessionId
     HalfPayment: false,
     PaymentDetail: {
       Amount: order.total,
@@ -449,6 +457,10 @@ Bir intent ile yalnızca bir kez ödeme başlatılabilir. Bu yüzden her yeniden
 | `INTENT_PAID` | Sipariş zaten ödenmiş ya da aynı gün o sipariş koduyla ödeme yapılmış | Ödemeyi yeniden başlatmaz; siparişin durumunu sunucusundan okur |
 | `PAYMENT_IN_PROGRESS` | Bu sipariş için devam eden bir ödeme var | Siparişin durumunu sunucusundan okur |
 | `INTENT_USER_MISMATCH` | Intent başka bir ödeyicinin telefonuyla açılmış | Intent'i temp token'daki telefonla açtığınızı kontrol eder |
+| `INTENT_TYPE_MISMATCH` | Ödeme intent'i talimatta ya da talimat intent'i ödemede kullanılmış | Intent'i doğru servisle açar |
+| `FRAUD_REJECTED` | Ödeme fraud kontrolünden geçmedi | Aynı ödemeyi tekrarlatmaz; mesaj gösterir |
+| `RECURRING_ALREADY_EXISTS` | Aynı takip kodu ve kartla talimat var | Eski talimatı siler ([Talimatı silme](#talimatı-silme)) |
+| `RECURRING_NOT_FOUND` | Talimat kaydı bulunamadı ya da artık güncellenemiyor | Yeni talimat intent'i ile baştan başlar |
 | `INTEGRATION_ERROR` | Üye işyeri ya da Paywall tanımında sorun var | Genel bir mesaj gösterir, Paywall'a bildirir |
 | `SESSION_EXPIRED` | Temp token'ın ya da Masterpass oturumunun süresi doldu | Yeni temp token alır, `PaywallSDK.create` ile SDK'yı yeniden başlatır |
 
@@ -635,6 +647,63 @@ Tutar önce bloke edilir; sonradan kesinleşen tutarı çekersiniz ya da blokeyi
 - **Taksit yok:** Ön provizyonlu ödeme tek çekim alınır; `Installment > 1` ile intent açılamaz.
 - **Unutmayın:** Açık provizyon ödeyicinin kartında blokedir. İş bitince kapatın, vazgeçilirse iptal edin.
 
+## Talimatlı ödeme
+
+Ödeyici kayıtlı kartı için bir kez talimat verir ve bankasının koduyla onaylar. Sonraki çekimleri sunucunuz, ödeyici sayfada olmadan yapar.
+
+| # | Nerede | Ne olur |
+|---|---|---|
+| 1 | Sunucu | Paywall'da talimat intent'i açarsınız: üst sınır, para birimi, bitiş tarihi ve takip kodu buradan gelir |
+| 2 | Tarayıcı | `sdk.masterpass.recurring.register({ intentId, alias })` talimatı Masterpass'e verir; ödeyici banka kodunu girer |
+| 3 | Tarayıcı | Adım `completed` döner; `result.masterpassRecurringId` talimatın Paywall'daki kaydıdır. Sayfa bunu sunucunuza gönderir |
+| 4 | Sunucu | Her çekimi `masterpassRecurringId` ile `recurring/payment` servisinden yaparsınız |
+
+**Talimat intent'i:** `POST /api/paywall/masterpass/v2/recurring/intent` — Private anahtar
+
+| Alan | Anlamı |
+|---|---|
+| `SessionId` | Zorunlu. Temp token cevabındaki `Body.Masterpass.SessionId` ([Adım 1](#adım-1-temp-token-alın-sunucu)) |
+| `UserPhone` | Ödeyicinin Masterpass telefonu; oturumdaki telefonla aynı olmalıdır |
+| `HalfPayment` | `true` ise çekimler ön provizyon olarak alınır |
+| `PaymentDetail.MaxAmount` | Bir çekimin üst sınırı |
+| `PaymentDetail.MerchantUniqueCode` | Talimatın kodu |
+| `PaymentDetail.TrackingCode` | Zorunlu, en fazla 32 karakter, her talimatta farklı. Masterpass'e talimatın ürün kodu olarak gider; büyük/küçük harfe duyarlıdır |
+| `PaymentDetail.CurrencyId` | Para birimi |
+| `PaymentDetail.MasterpassExpireDateTime` | Talimatın bitişi; bugünden sonra olmalıdır |
+
+Cevapta `MasterpassIntentId` döner. Intent 15 dakika geçerlidir ve tek bir `register` çağrısında kullanılır.
+
+```ts
+const step = await runAccountStep(sdk.masterpass.recurring.register({ intentId, alias: 'Maaş kartım' }));
+if (step.status === 'completed') {
+  await post('/subscriptions/recurring', { masterpassRecurringId: step.result.masterpassRecurringId });
+}
+```
+
+- **Yalnız kayıtlı kart:** Talimat Masterpass'e kayıtlı bir kartla verilir. Hesapta o adla kart yoksa `register` Paywall'a gitmeden `CARD_NOT_FOUND` ile `failed` döner.
+- **Doğrulama:** Masterpass banka kodu ister (`kind: 'BANK'`).
+- **`completed`:** Paywall talimatı kaydettikten sonra döner. Bildirim Paywall'a ulaşmazsa adım `MARK_FAILED` ile `failed` olur.
+- **Başarısız deneme:** Her yeni deneme yeni bir talimat intent'i ister.
+- **Aynı talimat:** Aynı takip kodu, telefon ve kartla başarılı bir talimat varsa (süresi dolmuş olsa da) `register` `RECURRING_ALREADY_EXISTS` ile `failed` döner. Yeni talimattan önce eskisini silin.
+
+### Talimatı silme
+
+Talimat iki yerde silinir. Masterpass talimat silmeyi yalnız kendi SDK'sında sunduğu için, Paywall'ın silme servisi Masterpass'teki talimata dokunmaz:
+
+1. **Tarayıcı:** `sdk.masterpass.recurring.remove({ alias, trackingCode })` talimatı Masterpass'ten siler. Talimat Masterpass'te zaten yoksa da `completed` döner.
+2. **Sunucu:** `DELETE /api/paywall/masterpass/v2/recurring/delete` (`MasterpassRecurringId`) Paywall'daki kaydı iptal eder.
+
+```ts
+const step = await runAccountStep(sdk.masterpass.recurring.remove({ alias: 'Maaş kartım', trackingCode: '4200001' }));
+if (step.status === 'completed') {
+  await post('/subscriptions/recurring/delete');
+}
+```
+
+Masterpass'ten silinmeyen bir talimat aynı takip kodu ve kartla yeniden verilemez: Paywall kaydı silinmiş olsa bile `register` `RECURRING_ALREADY_EXISTS` ile `failed` döner. `trackingCode`'u intent'teki yazılışıyla, büyük/küçük harfi değiştirmeden verin.
+
+Çekim, listeleme, iptal, iade ve provizyon işlemleri sunucu servisleridir; SDK'da karşılıkları yoktur.
+
 ## API referansı
 
 ### `PaywallSDK.create(options)`
@@ -656,6 +725,8 @@ Tutar önce bloke edilir; sonradan kesinleşen tutarı çekersiniz ya da blokeyi
 | `addCard({ card, alias })` | Yeni kart, karta verilecek ad | Adım | `otp_required` | `completed`; `result` eklenen kartı taşır |
 | `removeCard({ alias })` | Silinecek kart | Adım | — | `completed` |
 | `pay({ intentId, source, successUrl, failUrl, products, customer? })` | Intent ID, ödeme kaynağı, sipariş bilgileri ([Adım 4](#adım-4-ödemeyi-başlatın-ve-adımları-yönetin)) | Adım | `otp_required`, `redirect_3d` | `ready_to_commit` |
+| `recurring.register({ intentId, alias })` | Talimat intent'inin ID'si, kayıtlı kart ([Talimatlı ödeme](#talimatlı-ödeme)) | Adım | `otp_required` | `completed`; `result` `{ masterpassRecurringId }` taşır |
+| `recurring.remove({ alias, trackingCode })` | Talimatın kartı ve takip kodu | Adım | `otp_required` | `completed` |
 
 - Her adım fonksiyonu `failed` dönebilir ve hiçbir zaman hata fırlatmaz.
 - `create` ve `getAccount` veri döner. Hata durumunda `code`, `message`, `origin` ve `retryable` alanlarını taşıyan bir `PaywallSdkError` fırlatırlar.
@@ -692,7 +763,7 @@ SDK'nın kendi ürettiği kodlar:
 | `INVALID_PARAMETER` | Fonksiyon parametresi eksik ya da geçersiz (örneğin boş `intentId`, geçersiz dönüş adresi, boş ürün listesi) |
 | `INVALID_CARD_NUMBER`, `INVALID_EXPIRY_DATE`, `INVALID_CVV`, `INVALID_CARD_HOLDER_NAME` | Kart bilgisi geçersiz; Masterpass'e gidilmez |
 | `INVALID_CARD_ALIAS` | Kart adı boş ya da kart numarası içeriyor |
-| `CARD_NOT_FOUND` | Kayıtlı kartla ödemede hesapta o adla kart yok |
+| `CARD_NOT_FOUND` | Kayıtlı kartla ödemede ya da talimatta hesapta o adla kart yok |
 | `NETWORK_ERROR`, `TIMEOUT` | Paywall ya da Masterpass'e ulaşılamadı ya da cevap gelmedi |
 | `INVALID_RESPONSE` | Sunucudan beklenmeyen cevap geldi |
 | `SESSION_EXPIRED` | Temp token ya da Masterpass oturumu süresi doldu (`retryable: false`) |
@@ -700,20 +771,23 @@ SDK'nın kendi ürettiği kodlar:
 | `BROWSER_REQUIRED` | Masterpass işlemi tarayıcı dışında çağrıldı |
 | `MARK_FAILED` | Doğrulama bitti ama bildirim Paywall'a ulaştırılamadı. Yeni intent ile tekrar deneyin |
 | `INVALID_3D_URL` | Masterpass'in döndüğü 3D adresi güvenli (https) değil |
-| `UNSUPPORTED_VERIFICATION` | Hesap işleminde (kart ekleme, hesap bağlama) Masterpass 3D istedi |
+| `UNSUPPORTED_VERIFICATION` | Hesap işleminde (kart ekleme, hesap bağlama) ya da talimatta Masterpass 3D istedi |
 | `CODE_LOCKED` | Kod kapandı ve yeniden gönderme hakkı kalmadı |
 
 ### Paywall kodları (`origin: 'PAYWALL'`)
 
 | `code` | Anlamı | Sayfa ne yapar |
 |---|---|---|
-| `INTENT_NOT_FOUND` (100) | Intent bulunamadı | Yeni intent ile yeniden dener |
-| `INTENT_EXPIRED` (101) | Intent'in 15 dakikası doldu | Yeni intent ile yeniden dener |
-| `INTENT_CLOSED` (102) | Aynı sipariş koduyla yeni intent açıldığı için bu intent iptal edildi | Güncel intent'i kullanır |
-| `INTENT_PAID` (103; init'te 4) | Sipariş ödenmiş ya da aynı gün o kodla ödeme yapılmış | Siparişin durumunu sunucusundan okur |
-| `INTENT_ALREADY_USED` (105) | Bu intent ile ödeme zaten başlatılmış (örneğin başka bir sekmede) | Yeni intent ile yeniden dener |
-| `INTENT_USER_MISMATCH` (108) | Intent başka bir telefonla açılmış | Intent'i temp token'daki telefonla açar |
+| `INTENT_NOT_FOUND` (100) | Intent bulunamadı, kullanılmış ya da 15 dakikası dolmuş | Yeni intent ile yeniden dener |
+| `INTENT_ALREADY_USED` (102, 104) | Bu intent ile ödeme ya da talimat zaten başlatılmış (örneğin başka bir sekmede) | Yeni intent ile yeniden dener |
+| `INTENT_USER_MISMATCH` (107) | Intent başka bir telefonla açılmış | Intent'i temp token'daki telefonla açar |
+| `INTENT_TYPE_MISMATCH` (108) | Ödeme intent'i talimatta ya da talimat intent'i ödemede kullanıldı | Doğru servisle intent açar |
+| `INTENT_PAID` (init'te 4) | Aynı gün o sipariş koduyla ödeme yapılmış | Siparişin durumunu sunucusundan okur |
 | `PAYMENT_IN_PROGRESS` (98, 99) | Bu sipariş için devam eden bir ödeme var | Siparişin durumunu sunucusundan okur |
+| `FRAUD_REJECTED` (89) | Ödeme fraud kontrolünden geçmedi; Masterpass'e gidilmedi | Mesaj gösterir; aynı ödemeyi tekrarlatmaz |
+| `FRAUD_TIMEOUT` (96) | Fraud kontrolü zaman aşımına uğradı ve ödemeyi engelledi | Yeni intent ile yeniden dener |
+| `RECURRING_ALREADY_EXISTS` (117) | Aynı takip kodu, telefon ve kartla başarılı bir talimat var | Eski talimatı siler ([Talimatı silme](#talimatı-silme)) |
+| `RECURRING_NOT_FOUND` (109) | Talimat kaydı bulunamadı ya da artık güncellenemiyor (oluşturulalı bir saatten fazla oldu) | Yeni talimat intent'i ile baştan başlar |
 | `INTEGRATION_ERROR` (66) | Masterpass ödeme geçidi tanımlı değil | Geçit tanımını tamamlar |
 | `SESSION_EXPIRED` | Temp token'ın süresi doldu | Yeni temp token ile SDK'yı yeniden başlatır |
 | `PAYWALL_ERROR` | Paywall'ın diğer bütün hataları | Mesajı gösterir; `retryable` ise yeniden dener |
@@ -742,14 +816,16 @@ Masterpass'in hata kodları aşağıdaki kodlara indirgenir. Her kodun Türkçe 
 | `INVALID_CARD_ALIAS` | Kart adı kart numarası içeriyor | Başka bir kart adı ister |
 | `MAX_NUMBER_OF_CARDS_REACHED` | Hesap en fazla kart sayısında | Bir kartı sildirir ya da kaydetmeden ödemeyi önerir |
 | `INVALID_CARD_NUMBER`, `INVALID_CVV` | Kart numarası ya da CVV geçersiz | Kart bilgisini yeniden girdirir |
-| `CARD_NOT_SUPPORTED` | Kart, kart türü ya da banka bu işlemi desteklemiyor | Başka bir kart ister |
+| `CARD_NOT_SUPPORTED` | Kart, kart türü ya da banka bu işlemi (talimat dahil) desteklemiyor | Başka bir kart ister |
+| `RECURRING_ALREADY_EXISTS` | Masterpass'te aynı takip kodu ve kartla talimat duruyor | Talimatı `recurring.remove` ile Masterpass'ten siler |
+| `RECURRING_NOT_FOUND` | Talimat Masterpass'te yok | Mesaj gösterir |
 | `VERIFICATION_FAILED` | Doğrulama (kod, 3D, RTA) başarısız | Ödemeyi yeniden dener |
 | `CODE_LOCKED` | Kod kapandı ve yeniden gönderme hakkı kalmadı | Ödemeyi baştan başlatır |
 | `TOO_MANY_CODE_REQUESTS` | Kısa sürede çok fazla kod istendi | Ödeyiciye biraz beklemesini söyler |
 | `BANK_UNAVAILABLE` | Bankaya ya da sanal POS'a ulaşılamadı | Yeniden dener |
 | `MASTERPASS_ERROR` | Listede olmayan bir ret; banka retleri (örneğin yetersiz bakiye) dahil. `message` Masterpass'in açıklamasıdır | Mesajı gösterir |
 
-`retryable` yalnızca `INTENT_PAID`, `PAYMENT_IN_PROGRESS`, `INTENT_USER_MISMATCH`, `INTEGRATION_ERROR` ve `SESSION_EXPIRED` kodlarında `false`'tur. Yeniden deneme her zaman yeni bir intent ile yapılır.
+`retryable` yalnızca `INTENT_PAID`, `PAYMENT_IN_PROGRESS`, `INTENT_USER_MISMATCH`, `INTENT_TYPE_MISMATCH`, `FRAUD_REJECTED`, `RECURRING_ALREADY_EXISTS`, `RECURRING_NOT_FOUND`, `INTEGRATION_ERROR` ve `SESSION_EXPIRED` kodlarında `false`'tur. Yeniden deneme her zaman yeni bir intent ile yapılır.
 
 ## Hata ve kenar durumları
 
@@ -763,7 +839,7 @@ Masterpass'in hata kodları aşağıdaki kodlara indirgenir. Her kodun Türkçe 
 | Kısa sürede art arda kod istendi (ödeyici kod ekranını bırakıp yeniden başladı) | `pay` ya da `addCard` `failed` döner (`TOO_MANY_CODE_REQUESTS`, `retryable: true`) | Ödeyiciye biraz beklemesini söylersiniz; sonra `addCard`'ı tekrarlar, `pay`'i yeni intent ile çağırırsınız |
 | Hesap azami kart sayısındayken kartı kaydederek ödeme | `pay` `failed` döner (`MAX_NUMBER_OF_CARDS_REACHED`); para çekilmez | Kartı kaydetmeden ödemeyi önerir ya da bir kartı sildirirsiniz |
 | `pay` `failed` döndü, `retryable: true` | Deneme kapandı | Sunucudan yeni intent alıp `pay`'i yeniden çağırırsınız |
-| Intent süresi doldu | `pay` `failed` döner: `INTENT_EXPIRED` | Yeni intent alıp yeniden denersiniz |
+| Intent süresi doldu | `pay` `failed` döner: `INTENT_NOT_FOUND` | Yeni intent alıp yeniden denersiniz |
 | Aynı intent ile ikinci kez ödeme başlatıldı (başka sekme, çift tıklama) | `pay` `failed` döner: `INTENT_ALREADY_USED` | Yeni intent alıp yeniden denersiniz |
 | Sepet ya da taksit değişti | Eski intent'teki değerler geçersiz | Yeni intent açarsınız |
 | Commit zaman aşımına uğradı | Para çekilmiş olabilir | Tekrar commit etmeden önce `private/query/v2` ile durumu sorgularsınız |

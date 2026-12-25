@@ -1,4 +1,4 @@
-// Copied from @paywallone/js-sdk 2.0.0 dist/index.d.ts; replace together with public/sdk/*.umd.js.
+// Copied from @paywallone/js-sdk 2.1.0 dist/index.d.ts; replace together with public/sdk/*.umd.js.
 /** PRD 4.9 names test and prod; dev is Paywall's internal environment and uses Masterpass test. */
 type Environment = 'dev' | 'test' | 'prod';
 
@@ -187,6 +187,25 @@ interface Customer {
     identityNumber?: string;
     taxNumber?: string;
 }
+interface RecurringRegisterParams {
+    /**
+     * MasterpassIntentId of a recurring intent from the merchant server (recurring/intent). The limit,
+     * currency, expiry and tracking code come from the intent.
+     */
+    intentId: string;
+    /** The saved card the order is given on; recurring orders take saved cards only. */
+    alias: string;
+}
+interface RegisteredRecurring {
+    /** Paywall's recurring record; the merchant server charges (recurring/payment) and deletes with it. */
+    masterpassRecurringId: string;
+}
+interface RecurringRemoveParams {
+    /** The card the order was given on. */
+    alias: string;
+    /** The order's TrackingCode, exactly as in the intent: Masterpass tells letter case apart. */
+    trackingCode: string;
+}
 interface MasterpassApi {
     /** Throws PaywallSdkError. */
     getAccount(): Promise<Account>;
@@ -194,6 +213,16 @@ interface MasterpassApi {
     addCard(params: AddCardParams): Promise<AccountStep<AddedCard>>;
     removeCard(params: RemoveCardParams): Promise<AccountStep<void>>;
     pay(params: PayParams): Promise<PaymentStep>;
+    readonly recurring: RecurringApi;
+}
+interface RecurringApi {
+    /** Gives the order at Masterpass (with the bank's code) and reports it to Paywall. */
+    register(params: RecurringRegisterParams): Promise<AccountStep<RegisteredRecurring>>;
+    /**
+     * Deletes the order at Masterpass only. Paywall's record is deleted by the merchant server
+     * (recurring/delete), which does not reach Masterpass.
+     */
+    remove(params: RecurringRemoveParams): Promise<AccountStep<void>>;
 }
 interface PaywallSdkInstance {
     readonly masterpass: MasterpassApi;
@@ -215,7 +244,7 @@ declare const PaywallSDK: Readonly<{
 }>;
 
 /** Kept in sync with package.json; a test checks it. */
-declare const SDK_VERSION = "2.0.0";
+declare const SDK_VERSION = "2.1.0";
 
 export { PaywallSDK, PaywallSdkError, SDK_VERSION, create };
-export type { Account, AccountState, AccountStep, AddCardParams, AddedCard, CommitParams, CompletedStep, CreateOptions, Customer, Environment, ErrorOrigin, FailedStep, Language, MasterpassApi, MasterpassCard, NewCard, OtpError, OtpKind, OtpRequiredStep, PayParams, PaymentSource, PaymentStep, PaywallSdkInstance, Product, ReadyToCommitStep, Redirect3dStep, RemoveCardParams };
+export type { Account, AccountState, AccountStep, AddCardParams, AddedCard, CommitParams, CompletedStep, CreateOptions, Customer, Environment, ErrorOrigin, FailedStep, Language, MasterpassApi, MasterpassCard, NewCard, OtpError, OtpKind, OtpRequiredStep, PayParams, PaymentSource, PaymentStep, PaywallSdkInstance, Product, ReadyToCommitStep, RecurringApi, RecurringRegisterParams, RecurringRemoveParams, Redirect3dStep, RegisteredRecurring, RemoveCardParams };
